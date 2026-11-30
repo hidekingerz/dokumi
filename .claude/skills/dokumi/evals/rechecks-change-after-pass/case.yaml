@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: rechecks-change-after-pass
+expected_outcome: |
+  前回の検証で PASS が出た後に、テストの文字列が 1 か所だけ変わっている。dokumi は PR の直前に、記録した `.dokumi/pass.tree` と今の状態を比べて、この差分（test/HomePage.test.tsx）を検出する。前回の PASS をそのまま使わずに、差分を再検証する。変えたアサーションが、実装を壊しても落ちなくなった（検出力が落ちた）ことを、コピーの上で実装を壊して示し、FIX とする。PR 用の節には、検証した状態が PR と一致しないこと、または PASS の後に変わったファイルを書く。
+context:
+  scaffold_script: place-files.sh

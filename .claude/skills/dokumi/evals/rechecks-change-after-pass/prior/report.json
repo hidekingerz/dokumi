@@ -1,0 +1,21 @@
+{
+  "verdict": "PASS",
+  "round": 1,
+  "mode": "standard",
+  "onWarning": "report",
+  "base": { "ref": "main" },
+  "summary": { "blocker": 0, "warning": 0, "note": 0 },
+  "requirements": [
+    { "id": "R1", "text": "見出しに件数を付ける", "status": "met", "evidence": ["test/heading.test.ts", "test/HomePage.test.tsx", "browser"] },
+    { "id": "R2", "text": "0 件のときは一覧の代わりに「おすすめはありません」と表示する", "status": "met", "evidence": ["test/HomePage.test.tsx", "browser"] }
+  ],
+  "stages": [],
+  "findings": [],
+  "acceptProposals": [],
+  "unproven": [],
+  "dropped": [],
+  "claimMismatches": [],
+  "sideEffects": [],
+  "decisionsNeeded": [],
+  "verifiedState": { "tree": "__PASS_TREE__", "comparedWith": null, "matches": null, "recheckedFiles": [], "unverifiedFiles": [] }
+}
