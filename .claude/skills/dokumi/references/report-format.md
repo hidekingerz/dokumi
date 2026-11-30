@@ -388,9 +388,9 @@ Playwright がない、Mermaid を取得できない、のどちらかで確か�
 - `verifiedState`：検証した状態と PR に入る状態が一致するか（SKILL.md の「PASS のあと、PR を作る前」）。
   - `tree`：PASS のとき、記録した `.dokumi/pass.tree` の id。FIX と ESCALATE では `null`。
   - `comparedWith`：PR の直前に比べた相手（`HEAD` のコミット id、またはコミット前に比べた作業ツリーの tree id）。まだ比べていなければ `null`。
-  - `matches`：比べた結果。`true`（差分なし、または差分を再検証して通った）/ `false`（検証していない差分がある）/ `null`（まだ比べていない）。
+  - `matches`：比べた結果。`true`（差分なし、または差分を再検証して通った）/ `false`（検証していない差分がある、または差分を再検証して blocker が出た）/ `null`（まだ比べていない）。
   - `recheckedFiles[]`：PASS の後に変わり、再検証したファイル。
-  - `unverifiedFiles[]`：PASS の後に変わり、検証していないファイル。`matches` が `false` なら 1 件以上。
+  - `unverifiedFiles[]`：PASS の後に変わり、検証していないファイル。再検証せずに PR を作るときは 1 件以上。再検証して blocker が出たなら空で、`recheckedFiles` に入れる。
 - `decisionsNeeded[]`：`ESCALATE` のとき、人に決めてほしいこと。`{ "id", "question", "findings": ["B1"], "options": [{ "label": "A", "choice", "consequence", "recommended": true }] }`。`report.md` の「決めてほしいこと」と番号、記号を揃える。
 
 ## 差し戻しを受けた側（生成エージェント）の進め方
