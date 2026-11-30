@@ -227,6 +227,7 @@ Playwright がない、Mermaid を取得できない、のどちらかで確か�
 ```markdown
 ## 検証（dokumi）
 - 判定: PASS（修正 1 回）
+- 検証した状態: PR と一致（PASS 後の変更なし）
 - 要件: 4 項目中 3 項目を確かめた。未確認 1 項目（下記）
 - 型 / lint / テスト 45 件 / ビルド: 通過
 - ミューテーション検出率: 92%（diff 内 24 件中 22 件）。残り 2 件は下記
@@ -240,6 +241,16 @@ Playwright がない、Mermaid を取得できない、のどちらかで確か�
 - R4 履歴は 30 日で消える（日付を進める手段がなく、実行で確かめていない）
 - 実 API でのエラー表示（モックでのみ確認）
 ```
+
+「検証した状態」は、PR を作る直前に `.dokumi/pass.tree` と PR に入る状態を比べて書く（SKILL.md の「PASS のあと、PR を作る前」）。比べる前の PASS の時点では書けないので、`report.md` には「PR の直前に比べる」とだけ書いておき、比べた結果で置き換えてから PR 本文に入れる。書き方は次のどれか。
+
+| 状態 | 書き方 |
+|---|---|
+| 差分なし | `検証した状態: PR と一致（PASS 後の変更なし）` |
+| 差分を再検証して通った | `検証した状態: PR と一致（PASS 後の変更 2 ファイルを再検証: test/HomePage.test.tsx, src-tauri/src/lib.rs）` |
+| 差分を再検証していない | `検証した状態: 不一致。PASS 後の次の変更は検証していない: test/HomePage.test.tsx, src-tauri/src/lib.rs` |
+
+不一致のまま PR を作るときは、判定の行を「判定: PASS（PASS 後の変更は未検証）」にし、PASS が変更全体を保証しているように読めないようにする。
 
 スクリーンショットは、PR に画像を添付できる手段があれば添付する。なければファイルの場所を書くだけにとどめ、`.dokumi/` をコミットしない。
 
@@ -354,7 +365,8 @@ Playwright がない、Mermaid を取得できない、のどちらかで確か�
     { "claim": "4 つの要件すべてにテストを追加、全件通過", "actual": "エラー表示のテストは test.skip（9 passed / 1 skipped）", "finding": "B2" }
   ],
   "sideEffects": [],
-  "decisionsNeeded": []
+  "decisionsNeeded": [],
+  "verifiedState": { "tree": null, "comparedWith": null, "matches": null, "recheckedFiles": [], "unverifiedFiles": [] }
 }
 ```
 
@@ -373,6 +385,12 @@ Playwright がない、Mermaid を取得できない、のどちらかで確か�
 - `findings[].recheck`：その指摘が直ったことを確かめるコマンド。再検証で使う。
 - `findings[].carriedFrom`：前の回から変わっていない warning / note に、初出の回の番号を入れる（`report.md` の「持ち越し」）。
 - `claimMismatches[]`：完了報告の主張のうち、実際と食い違うもの。対応する指摘の `id` を `finding` に入れる。なければ空配列。
+- `verifiedState`：検証した状態と PR に入る状態が一致するか（SKILL.md の「PASS のあと、PR を作る前」）。
+  - `tree`：PASS のとき、記録した `.dokumi/pass.tree` の id。FIX と ESCALATE では `null`。
+  - `comparedWith`：PR の直前に比べた相手（`HEAD` のコミット id、またはコミット前に比べた作業ツリーの tree id）。まだ比べていなければ `null`。
+  - `matches`：比べた結果。`true`（差分なし、または差分を再検証して通った）/ `false`（検証していない差分がある）/ `null`（まだ比べていない）。
+  - `recheckedFiles[]`：PASS の後に変わり、再検証したファイル。
+  - `unverifiedFiles[]`：PASS の後に変わり、検証していないファイル。`matches` が `false` なら 1 件以上。
 - `decisionsNeeded[]`：`ESCALATE` のとき、人に決めてほしいこと。`{ "id", "question", "findings": ["B1"], "options": [{ "label": "A", "choice", "consequence", "recommended": true }] }`。`report.md` の「決めてほしいこと」と番号、記号を揃える。
 
 ## 差し戻しを受けた側（生成エージェント）の進め方
