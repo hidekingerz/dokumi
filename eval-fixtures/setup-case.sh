@@ -11,15 +11,15 @@ dest=$2
 here=$(cd "$(dirname "$0")" && pwd)
 template=${3:-$here/base-app}
 
-refuse() { echo "setup-case.sh: $1（作成先: $dest）。空のディレクトリで実行する。何も変えずに止める。" >&2; exit 2; }
+refuse() { echo "setup-case.sh: $1（作成先: ${dest}）。空のディレクトリで実行する。何も変えずに止める。" >&2; exit 2; }
 if [ -e "$dest" ]; then
   [ -d "$dest" ] || refuse "作成先がディレクトリではない"
   top=$(git -C "$dest" rev-parse --show-toplevel 2>/dev/null || true)
   if [ -n "$top" ] && [ -f "$top/eval-fixtures/setup-case.sh" ]; then
-    refuse "作成先が dokumi のリポジトリ（$top）の中にある"
+    refuse "作成先が dokumi のリポジトリ（${top}）の中にある"
   fi
   if [ -n "$(ls -A "$dest")" ] && [ ! -f "$dest/$marker" ]; then
-    refuse "作成先が空ではなく、前に作った土台の目印（$marker）もない"
+    refuse "作成先が空ではなく、前に作った土台の目印（${marker}）もない"
   fi
 fi
 
