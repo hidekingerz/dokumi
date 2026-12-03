@@ -6,7 +6,7 @@
 
 1. [何を確かめるかを先に決める](#1-何を確かめるかを先に決める)：要件の番号と確認項目の対応表
 2. [サーバーを起動する](#2-サーバーを起動する)：起動、状態の確かめ方、停止、開発サーバーがないとき（ブラウザ拡張機能）
-3. [操作して証拠を残す](#3-操作して証拠を残す)：スクリプトの形、読み方と待ち方、操作の落とし穴、配置を測るとき、アプリの操作では出せない状態
+3. [操作して証拠を残す](#3-操作して証拠を残す)：スクリプトの形、読み方と待ち方、操作の落とし穴、配置を測るとき、デスクトップアプリのウィンドウのサイズ、アプリの操作では出せない状態
 4. [確かめる項目](#4-確かめる項目)：コンソールエラー、キーボード操作、状態の表示、アクセシビリティ（axe）
 5. [スクリーンショットを自分で見る](#5-スクリーンショットを自分で見る)
 6. [重大度](#6-重大度)
@@ -246,6 +246,38 @@ process.exit(results.every((r) => r.pass) && problems.length === 0 ? 0 : 1);
 
 不合格が出たら、まず確認側を疑う（待機の不足、URL やセレクタの誤り）。確認方法が正しいと確かめてから、アプリの問題として記録する。
 
+### デスクトップアプリのウィンドウのサイズで測る
+
+デスクトップアプリ（Tauri、Electron）の画面は、利用者のウィンドウのサイズで開く。モバイル幅とデスクトップ幅の 2 条件は Web アプリ向けの既定で、どちらも縦に 800px 前後ある。それより低いウィンドウでは、2 条件で収まっても、実機では開いた直後からスクロールが出る（実例：設定ウィンドウの中身は約 546px で、ウィンドウは `.inner_size(520.0, 520.0)` だった。375×812 と 1280×800 では収まり、利用者が実機で開いて見つけた）。
+
+`project.json` の `desktop` が null でなければ、次を足す。2 条件の確認はそのまま残す。
+
+1. `desktop.windows` から、変更した画面を表示するウィンドウを選ぶ。ラベル（`settings` など）と、そのウィンドウが開く URL（`WebviewUrl::App("index.html#/settings")`、`loadURL` / `loadFile`）で対応を取る。`source` が「未特定」のウィンドウは、コードを読んで値を決める。決められなければ、そのウィンドウのサイズでの確認を「未確認」に書く。
+2. ウィンドウの `width` と `height` を viewport にして、その画面を開く。Tauri の `inner_size` と、Electron の既定（`useContentSize: false`）の `width` / `height` の違いに注意する。Electron の既定はタイトルバーと枠を含む外側のサイズなので、中身はそれより小さい。外側のサイズで測って収まっても、収まるとは言えない。タイトルバーと枠の分（OS で違う）を引いた値でも測るか、測った値が外側のサイズであることを書く。`useContentSize: true` なら、値は中身のサイズなのでそのまま使う。
+3. 開いた直後に、ページ全体のはみ出しを測る。
+
+   ```js
+   for (const win of desktopWindows) { // project.json の desktop.windows から、変更した画面のものを選んだ一覧
+     const page = await browser.newPage({ viewport: { width: win.width, height: win.height } });
+     await page.goto(`${BASE}/#/settings`);
+     await page.getByRole('heading', { name: '設定' }).waitFor();
+     const m = await page.evaluate(() => {
+       const s = document.scrollingElement;
+       return { scrollHeight: s.scrollHeight, clientHeight: s.clientHeight, scrollWidth: s.scrollWidth, clientWidth: s.clientWidth };
+     });
+     check(null, `${win.label}（${win.width}×${win.height}、${win.source}）で開いた直後にスクロールが出ない`,
+       m.scrollHeight <= m.clientHeight && m.scrollWidth <= m.clientWidth, m);
+     await page.screenshot({ path: `${WORK}/shots/settings-${TAG}-window-${win.label}.png` }); // fullPage にしない。ウィンドウに見える範囲を撮る
+     await page.close();
+   }
+   ```
+
+   ページ全体ではなく、中の要素（`main` など）がスクロールする作りなら、その要素でも同じ値を測る。
+4. 中身の量が変わる条件（知らせが 1 行増える、一覧が長い、エラーが出る）でも同じように測る。「配置を測るとき」と同じく、短い場合と長い場合の両方で測る。
+5. 最小サイズ（`minWidth` / `minHeight`）が決まっていれば、その大きさでも測る。利用者はそこまで縮められる。
+
+はみ出していれば、測った値（`scrollHeight` と `clientHeight`、`scrollWidth` と `clientWidth`）と、設定の値とその場所（`source`）を証拠にする。「ウィンドウのサイズで開くとスクロールが出る」と、値つきで書く。重大度は 6 の表に従う。
+
 ### アプリの操作では出せない状態を確かめる
 
 props やデータ次第の状態（0 件、大量、長い文字列）が、アプリの画面からは作れないことがある。次の順で試す。
@@ -277,6 +309,7 @@ props やデータ次第の状態（0 件、大量、長い文字列）が、ア
 | コンソールエラー、未処理例外 | 上のスクリプトの `problems`。変更前から出ているものは、ベースの worktree で同じスクリプトを `TAG=base` で走らせて区別する |
 | 失敗したリクエスト、4xx / 5xx | 同上 |
 | 横方向のはみ出し | `scrollWidth > clientWidth` |
+| デスクトップアプリのウィンドウのサイズ（`project.json` の `desktop` があるとき） | 変更した画面のウィンドウのサイズと最小サイズを viewport にして開き、`document.scrollingElement` の `scrollHeight > clientHeight` と `scrollWidth > clientWidth` を測る（3 の「デスクトップアプリのウィンドウのサイズで測る」） |
 | キーボード操作 | `Tab` で変更した操作要素に到達でき、`Enter` / `Space` で動き、フォーカスが見える（フォーカス時のスクリーンショット） |
 | 状態の表示 | ローディング、空、エラーを実際に出す。`page.route()` で応答を遅らせる、空配列を返す、500 を返す |
 | アクセシビリティ違反 | axe を実行する（`references/axe.md`）。プロジェクトにも環境になければ、プロジェクトの外に取得して使う。取得もできないとき（ネットワークに出られない）だけ「axe なしのため自動検査は未実施」と書き、キーボード操作と名前の確認を手で行う |
@@ -305,9 +338,11 @@ props やデータ次第の状態（0 件、大量、長い文字列）が、ア
 | 変更した画面のはみ出し、操作不能 | blocker |
 | キーボードで操作できない、axe の critical / serious 違反（変更した要素。リポジトリ全体が対象のときの読み方は `references/whole-repo.md`） | blocker |
 | 文字を 200% にすると、変更した部分の内容が切れて読めない、または操作できなくなる | blocker |
+| デスクトップアプリのウィンドウのサイズで開くと、変更した画面にスクロールが出る。要件や設計書が「スクロールなしで収まる」としている | blocker |
 | 対応ブラウザのエンジンで、要件の操作が動かない | blocker |
 | 文字を 200% にしても変更した文字が大きくならない（`px` で固定）、拡大時の軽微な崩れ、ほかのエンジンでの見た目の違い | warning |
 | axe の moderate / minor 違反、見た目の軽微な崩れ | warning |
+| デスクトップアプリのウィンドウのサイズで開くと、変更した画面にスクロールが出る。要件や設計書が何も決めていない | warning（判断が要るもの。ウィンドウを大きくするか、中身を詰めるか、スクロールを許すかを人が決める） |
 | 現実には起きにくい極端な入力（数百文字の切れ目のない文字列など）でだけ起きる崩れ | warning |
 | 変更前から存在した問題 | note（今回の変更の責任ではないが、気づいたので載せる） |
 

@@ -70,6 +70,54 @@ det=$(node "$SK/detect-project.mjs" --all)
 ok "detect --all: 差分がなくても全ファイルを対象にする" "$(q 'p.diff.touchesUi+" "+p.diff.all.includes("src/index.html")+" "+p.diff.whole')" "true true true"
 det=$(node "$SK/detect-project.mjs" --base main)
 ok "detect: --all なしでは従来どおり差分だけ" "$(q 'p.diff.files+" "+p.diff.whole')" "0 false"
+ok "detect: Web アプリでは desktop が null" "$(q 'p.desktop')" null
+
+# デスクトップアプリ: Tauri の tauri.conf.json と、Rust の .inner_size(...) からウィンドウのサイズを出す。
+T="$W.tauri"; mkdir -p "$T/src-tauri/src" && cd "$T" && git init -q -b main
+echo '{"name":"d","devDependencies":{"@tauri-apps/cli":"^2.0.0","vitest":"^5.0.0"}}' > package.json
+cat > src-tauri/tauri.conf.json <<'JSON'
+{ "app": { "windows": [ { "label": "main", "width": 1024, "height": 768, "minWidth": 800, "minHeight": 600 }, { "label": "about" } ] } }
+JSON
+cat > src-tauri/src/settings_window.rs <<'RS'
+pub fn open(app: &AppHandle) -> tauri::Result<()> {
+    WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("index.html#/settings".into()))
+        .title("設定")
+        .inner_size(520.0, 520.0)
+        .min_inner_size(400.0, 360.0)
+        .build()?;
+    let w = WIDTH;
+    WebviewWindowBuilder::new(app, "log", WebviewUrl::App("index.html#/log".into()))
+        .inner_size(w, 300.0)
+        .build()?;
+    Ok(())
+}
+RS
+mkdir -p node_modules/x/src-tauri/src && echo '.inner_size(1.0, 1.0)' > node_modules/x/src-tauri/src/a.rs   # 依存の中は見ない
+echo node_modules > .gitignore
+det=$(node "$SK/detect-project.mjs" --base main)
+ok "detect: Tauri を検出する" "$(q 'p.desktop?.framework')" tauri
+ok "detect: tauri.conf.json の app.windows のサイズと最小サイズを出す" "$(q 'p.desktop.windows.filter(w=>w.source==="src-tauri/tauri.conf.json").map(w=>[w.label,w.width,w.height,w.minWidth,w.minHeight].join(" ")).join(",")')" "main 1024 768 800 600"
+ok "detect: tauri.conf.json で省いたサイズは既定の 800×600 とし、そう書く" "$(q 'p.desktop.windows.filter(w=>w.label==="about").map(w=>w.width+"x"+w.height+" "+/既定/.test(w.source)).join(",")')" "800x600 true"
+ok "detect: .inner_size(...) のサイズを、ラベルと行番号つきで出す" "$(q 'p.desktop.windows.filter(w=>w.label==="settings").map(w=>[w.width,w.height,w.minWidth,w.minHeight,w.source].join(" ")).join(",")')" "520 520 400 360 src-tauri/src/settings_window.rs:4"
+ok "detect: 値が数のリテラルでない .inner_size(...) は「未特定」にする" "$(q 'p.desktop.windows.filter(w=>w.label==="log").map(w=>w.width+" "+w.height+" "+/^未特定（src-tauri\/src\/settings_window.rs:9/.test(w.source)).join(",")')" "null null true"
+ok "detect: node_modules の中の .rs は見ない" "$(q 'p.desktop.windows.length')" 4
+ok "detect: 未特定のウィンドウがあれば note で知らせる" "$(q '/未特定/.test(p.desktop.note)')" true
+
+# デスクトップアプリ: Electron の new BrowserWindow({ width, height })。
+E2="$W.electron"; mkdir -p "$E2/electron" && cd "$E2" && git init -q -b main
+echo '{"name":"e","devDependencies":{"electron":"^38.0.0"}}' > package.json
+cat > electron/main.ts <<'TS'
+const win = new BrowserWindow({
+  width: 900,
+  height: 640,
+  minWidth: 600,
+  webPreferences: { preload: join(__dirname, 'preload.js') },
+});
+const prefs = new BrowserWindow({ parent: win });
+TS
+det=$(node "$SK/detect-project.mjs" --base main)
+ok "detect: Electron の new BrowserWindow のサイズを出す" "$(q 'p.desktop?.framework+" "+p.desktop?.windows.map(w=>[w.label,w.width,w.height,w.minWidth,w.minHeight,w.source].map(String).join(" ")).join(",")')" "electron win 900 640 600 null electron/main.ts:1,prefs 800 600 null null electron/main.ts:7（省いた値は Electron の既定の 800×600）"
+cd "$W"; rm -rf "$T" "$E2"
 
 # setup-case.sh: 作成先を確かめてから .git を消す。本物の dokumi のリポジトリでは試さず、写しで試す。
 S=$(mktemp -d)
