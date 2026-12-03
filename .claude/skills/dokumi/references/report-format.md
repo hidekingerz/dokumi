@@ -19,6 +19,7 @@
 - [重大度](#重大度)
 - [report.md](#reportmd)：構成の例、書き方、図を付けるとき、PASS のとき、ESCALATE のとき、再検証のとき
 - [report.json](#reportjson)：例と、項目ごとの意味（`findings[]` には `severity`、`file`、`line`、`fix` が要る）
+- [ファイルに書けないとき](#ファイルに書けないとき)：最終メッセージで返す形
 - [差し戻しを受けた側（生成エージェント）の進め方](#差し戻しを受けた側生成エージェントの進め方)
 
 ## 件数の数え方
@@ -370,7 +371,8 @@ Playwright がない、Mermaid を取得できない、のどちらかで確か�
   ],
   "sideEffects": [],
   "decisionsNeeded": [],
-  "verifiedState": { "tree": null, "comparedWith": null, "matches": null, "recheckedFiles": [], "unverifiedFiles": [] }
+  "verifiedState": { "tree": null, "comparedWith": null, "matches": null, "recheckedFiles": [], "unverifiedFiles": [] },
+  "workDirStatus": { "writable": true, "error": null, "staleFiles": [], "staleVerdict": null }
 }
 ```
 
@@ -396,7 +398,52 @@ Playwright がない、Mermaid を取得できない、のどちらかで確か�
   - `matches`：比べた結果。`true`（差分なし、または差分を再検証して通った）/ `false`（検証していない差分がある、または差分を再検証して blocker が出た）/ `null`（まだ比べていない）。
   - `recheckedFiles[]`：PASS の後に変わり、再検証したファイル。
   - `unverifiedFiles[]`：PASS の後に変わり、検証していないファイル。再検証せずに PR を作るときは 1 件以上。再検証して blocker が出たなら空で、`recheckedFiles` に入れる。
+- `workDirStatus`：作業場所にレポートを書けたか（SKILL.md の段階 0 の「作業場所に書けるかを確かめる」）。
+  - `writable`：`$WORK` に書けたら `true`。呼び出しの指示にあった別のパスに移して書けたときも `true` で、`workDir` にはその先を書く。どこにも書けず、最終メッセージで返したら `false`。
+  - `error`：書けなかったときのエラー出力（`Permission denied` など）。書けたら `null`。
+  - `staleFiles[]`：書けなかったときに `$WORK` に残っていた前の回のファイル（`report.md`、`report.json`、`pass.tree`）。今回の判定ではない。
+  - `staleVerdict`：残っていた `report.json` の `verdict`。なければ `null`。
 - `decisionsNeeded[]`：`ESCALATE` のとき、人に決めてほしいこと。`{ "id", "question", "findings": ["B1"], "options": [{ "label": "A", "choice", "consequence", "recommended": true }] }`。`report.md` の「決めてほしいこと」と番号、記号を揃える。
+
+## ファイルに書けないとき
+
+段階 0 で作業場所に書けないと分かった回は、`report.md` と `report.json` を最終メッセージで返す。呼んだ側がそのまま保存できるように、次の順に並べる。
+
+1. **前の回のレポートが残っているときだけ**：冒頭の 1 行で、それが今回の判定ではないことを書く。
+2. **判定の要約**：判定、件数、書けなかったことを 1〜2 行で書く。
+3. **`report.json`**：全文を `json` のコードブロック 1 つにまとめる。`workDirStatus.writable` は `false`。
+4. **`report.md`**：全文をコードブロック 1 つにまとめる。中の Mermaid などのコードブロックと衝突しないよう、外側は 4 つの backtick（` ```` `）で囲む。
+
+要約は短くする。指摘の中身を要約の中で繰り返さない（呼んだ側の文脈が、その分だけ埋まる）。
+
+`````markdown
+`/path/to/repo/.git/dokumi` の `report.md`、`report.json`、`pass.tree` は前の回のもので、今回の判定ではない（前の回の判定: PASS）。
+
+**判定: FIX**（2 回目）　blocker 1 件 / warning 2 件。作業場所に書けなかったので（`Permission denied`）、レポートをここに載せる。保存し直すときは、上の古いファイルを上書きする。
+
+```json
+{
+  "verdict": "FIX",
+  "round": 2,
+  "workDir": "/path/to/repo/.git/dokumi",
+  "summary": { "blocker": 1, "warning": 2, "note": 0 },
+  "sideEffects": ["作業場所 /path/to/repo/.git/dokumi に書けなかった（Permission denied）。round-2.tree と pass.tree を残していない。次の回に修正の差分を取れない"],
+  "verifiedState": { "tree": null, "comparedWith": null, "matches": null, "recheckedFiles": [], "unverifiedFiles": [] },
+  "workDirStatus": { "writable": false, "error": "Permission denied", "staleFiles": ["report.md", "report.json", "pass.tree"], "staleVerdict": "PASS" }
+}
+```
+
+````markdown
+# dokumi レポート
+（report.md の全文）
+````
+`````
+
+（例では `report.json` の項目を省いている。実際には上の「report.json」の節の項目をすべて書く。）
+
+- **`report.md` の「検証の副作用」に、書けなかったことを書く。** エラー出力、残せなかった作業ファイル、それで次にできなくなること（回をまたぐ差分が取れない、PR の直前の比較ができない、など）。`report.json` の `sideEffects` にも同じ内容を入れる。
+- **PASS のとき**は、`pass.tree` を書けなくても、tree の id を取れたなら `verifiedState.tree` に書く（呼んだ側が `pass.tree` を書き直せる）。tree の id も取れなければ `null` にし、PR の前の比較ができないことを要約に書く。
+- **前の回のファイルを、今回の結果のように扱わない。** 要約や `report.md` で、`$WORK` に残っている古いレポートを指して「詳細は `$WORK/report.md`」と書かない。
 
 ## 差し戻しを受けた側（生成エージェント）の進め方
 
