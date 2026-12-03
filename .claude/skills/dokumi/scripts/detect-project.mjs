@@ -206,6 +206,145 @@ function testFilesUnder(dir, limit = 20) {
 const testFilesUnderSkills = testFilesUnder('.claude/skills');
 const testFilesUnderWork = testFilesUnder('.dokumi');
 
+// デスクトップアプリ（Tauri、Electron）のウィンドウのサイズ。段階 6 で、そのサイズを viewport にして開く。
+// フロントエンドのパッケージがリポジトリの一部でも見つかるよう、リポジトリの直下から探す。パスもリポジトリの直下からの相対。
+// 値を静的に決められなかったものは、width / height を null にし、source を「未特定（場所）」にする。
+function detectDesktop() {
+  const top = git('rev-parse', '--show-toplevel') || root;
+  const skip = /(^|\/)(node_modules|\.git|dist|build|target|out|\.dokumi|\.mutator)\//;
+  let files = git('-C', top, 'ls-files', '--cached', '--others', '--exclude-standard').split('\n').filter(Boolean);
+  if (files.length === 0) {
+    const walk = (rel, depth) => {
+      if (depth > 6) return;
+      let entries;
+      try {
+        entries = readdirSync(join(top, rel), { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
+        const path = rel ? `${rel}/${entry.name}` : entry.name;
+        if (entry.isDirectory()) {
+          if (!skip.test(`${path}/`)) walk(path, depth + 1);
+        } else if (entry.isFile()) files.push(path);
+      }
+    };
+    walk('', 0);
+  }
+  files = files.filter((f) => !skip.test(f) && !ownFiles.test(f) && existsSync(join(top, f)));
+  const read = (f) => readFileSync(join(top, f), 'utf8');
+  const lineOf = (text, index) => text.slice(0, index).split('\n').length;
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const windows = [];
+
+  // Tauri: tauri.conf.json の app.windows（v2）か tauri.windows（v1）。width / height を省くと既定の 800×600。
+  const tauriConfs = files.filter((f) => /(^|\/)tauri\.conf\.json$/.test(f));
+  for (const file of tauriConfs) {
+    let conf;
+    try {
+      conf = JSON.parse(read(file));
+    } catch {
+      windows.push({ label: null, width: null, height: null, minWidth: null, minHeight: null, source: `未特定（${file} を JSON として読めない）` });
+      continue;
+    }
+    for (const w of conf.app?.windows ?? conf.tauri?.windows ?? []) {
+      const defaulted = w.width === undefined || w.height === undefined;
+      windows.push({
+        label: w.label ?? 'main',
+        width: num(w.width ?? 800),
+        height: num(w.height ?? 600),
+        minWidth: num(w.minWidth),
+        minHeight: num(w.minHeight),
+        source: defaulted ? `${file}（省いた値は Tauri の既定の 800×600）` : file,
+      });
+    }
+  }
+  // Tauri: Rust のコードで WebviewWindowBuilder（v1 は WindowBuilder）に .inner_size(w, h) を渡している箇所。
+  const usesTauri = tauriConfs.length > 0 || Object.keys(deps).some((d) => d.startsWith('@tauri-apps/'));
+  if (usesTauri) {
+    for (const file of files.filter((f) => /(^|\/)src-tauri\/.*\.rs$/.test(f))) {
+      const text = read(file);
+      const builders = [...text.matchAll(/\b(?:WebviewWindowBuilder|WindowBuilder)::new\s*\(([^;]*?)\)/g)].map((m) => ({
+        index: m.index,
+        label: /"([^"]*)"/.exec(m[1])?.[1] ?? null,
+      }));
+      const size = (args) => {
+        const m = /^\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*$/.exec(args);
+        return m ? [Number(m[1]), Number(m[2])] : null;
+      };
+      for (const m of text.matchAll(/\.inner_size\s*\(([^)]*)\)/g)) {
+        const owner = builders.filter((b) => b.index < m.index).at(-1);
+        const next = builders.find((b) => b.index > m.index)?.index ?? text.length;
+        const min = owner ? /\.min_inner_size\s*\(([^)]*)\)/.exec(text.slice(owner.index, next)) : null;
+        const wh = size(m[1]);
+        const minWh = min ? size(min[1]) : null;
+        const at = `${file}:${lineOf(text, m.index)}`;
+        windows.push({
+          label: owner?.label ?? null,
+          width: wh?.[0] ?? null,
+          height: wh?.[1] ?? null,
+          minWidth: minWh?.[0] ?? null,
+          minHeight: minWh?.[1] ?? null,
+          source: wh ? at : `未特定（${at} の .inner_size(${m[1].trim()})）`,
+        });
+      }
+    }
+  }
+  // Electron: new BrowserWindow({ width, height })。width / height を省くと既定の 800×600。
+  const usesElectron = Boolean(deps.electron);
+  if (usesElectron) {
+    for (const file of files.filter((f) => /\.[cm]?[jt]sx?$/.test(f) && !testPattern.test(f))) {
+      const text = read(file);
+      for (const m of text.matchAll(/(?:(?:const|let|var)\s+(\w+)\s*=\s*)?new\s+BrowserWindow\s*\(\s*(\{)?/g)) {
+        const at = `${file}:${lineOf(text, m.index)}`;
+        if (!m[2]) {
+          windows.push({ label: m[1] ?? null, width: null, height: null, minWidth: null, minHeight: null, source: `未特定（${at} の引数がオブジェクトのリテラルではない）` });
+          continue;
+        }
+        // 対応する閉じ括弧までを、ネストを数えて切り出す。
+        let depth = 0;
+        let end = m.index + m[0].length - 1;
+        for (; end < text.length; end++) {
+          if (text[end] === '{') depth++;
+          else if (text[end] === '}' && --depth === 0) break;
+        }
+        const body = text.slice(m.index + m[0].length - 1, end + 1);
+        const prop = (name) => {
+          const v = new RegExp(`(?:^|[\\s,{])${name}\\s*:\\s*([^,}\\n]+)`).exec(body)?.[1].trim();
+          return v === undefined ? undefined : /^\d+(?:\.\d+)?$/.test(v) ? Number(v) : null;
+        };
+        const [width, height] = [prop('width'), prop('height')];
+        const unresolved = width === null || height === null;
+        windows.push({
+          label: m[1] ?? null,
+          width: width === undefined ? 800 : width,
+          height: height === undefined ? 600 : height,
+          minWidth: prop('minWidth') ?? null,
+          minHeight: prop('minHeight') ?? null,
+          source: unresolved
+            ? `未特定（${at} の width / height が数のリテラルではない）`
+            : width === undefined || height === undefined
+              ? `${at}（省いた値は Electron の既定の 800×600）`
+              : at,
+        });
+      }
+    }
+  }
+  const framework = usesTauri ? 'tauri' : usesElectron ? 'electron' : null;
+  if (!framework) return null;
+  return {
+    framework,
+    windows,
+    note:
+      windows.length === 0
+        ? 'デスクトップアプリだが、ウィンドウのサイズを見つけられなかった。設定かコードで確かめ、段階 6 で使うサイズをレポートに書く。'
+        : windows.some((w) => w.width === null || w.height === null)
+          ? 'サイズを静的に決められなかったウィンドウがある（source が「未特定」）。コードを読んで値を決めるか、決められなければ段階 6 の「未確認」に書く。'
+          : null,
+  };
+}
+const desktop = detectDesktop();
+
 console.log(
   JSON.stringify(
     {
@@ -229,6 +368,8 @@ console.log(
       playwrightInstalled: Boolean(deps['@playwright/test'] || deps.playwright),
       // project: プロジェクトの依存から読める / environment: 環境に入っているものを使える / null: どちらにもない
       playwrightAvailable: locatePlaywright(),
+      // デスクトップアプリ（Tauri、Electron）なら、ウィンドウごとのサイズ。Web アプリなら null。段階 6 で使う。
+      desktop,
       interference: {
         testFilesUnderSkills,
         testFilesUnderWork,
