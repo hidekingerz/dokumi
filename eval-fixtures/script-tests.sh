@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# dokumi のスクリプト（detect-project.mjs、scan-diff.mjs）の試験。一時ディレクトリに小さなリポジトリを作って実行する。
+# dokumi のスクリプト（detect-project.mjs、scan-diff.mjs）と、試験ケースの土台を作る setup-case.sh の試験。一時ディレクトリに小さなリポジトリを作って実行する。
 # 使い方: bash eval-fixtures/script-tests.sh [scripts ディレクトリ]（省略時はこのリポジトリのスキル）
 set -u
 SK=$(cd "${1:-$(dirname "$0")/../.claude/skills/dokumi/scripts}" && pwd) || exit 2
+FX=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$FX/.." && pwd)
 W=$(mktemp -d); cd "$W"; fail=0
 ok() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got [$2] want [$3]"; fail=1; fi; }
 git init -q -b main . && git config user.email t@example.com && git config user.name t
@@ -69,4 +70,32 @@ det=$(node "$SK/detect-project.mjs" --all)
 ok "detect --all: 差分がなくても全ファイルを対象にする" "$(q 'p.diff.touchesUi+" "+p.diff.all.includes("src/index.html")+" "+p.diff.whole')" "true true true"
 det=$(node "$SK/detect-project.mjs" --base main)
 ok "detect: --all なしでは従来どおり差分だけ" "$(q 'p.diff.files+" "+p.diff.whole')" "0 false"
+
+# setup-case.sh: 作成先を確かめてから .git を消す。本物の dokumi のリポジトリでは試さず、写しで試す。
+S=$(mktemp -d)
+mkdir -p "$S/case/overlay/src" "$S/tpl/node_modules" "$S/tpl/src"   # node_modules を置き、npm install を省く
+echo 'export const n = 1;' > "$S/case/overlay/src/new.ts"; echo r > "$S/case/REQUIREMENTS.md"; echo a > "$S/case/AGENT_REPORT.md"
+echo 'export const a = 1;' > "$S/tpl/src/a.ts"; echo node_modules > "$S/tpl/.gitignore"
+state() { (cd "$1" && find . -path ./.git -prune -o -print | LC_ALL=C sort | md5sum | cut -c1-8; git -C "$1" rev-parse HEAD 2>/dev/null; git -C "$1" status --porcelain 2>/dev/null) | tr '\n' ' '; }
+R="$S/repo"; mkdir -p "$R/eval-fixtures" "$R/.claude/skills/dokumi/evals/passes-clean-change/files"
+cp "$FX/setup-case.sh" "$R/eval-fixtures/"; cp -R "$S/tpl" "$R/eval-fixtures/base-app"; cp -R "$S/case/." "$R/.claude/skills/dokumi/evals/passes-clean-change/files/"
+cp "$REPO/.claude/skills/dokumi/evals/passes-clean-change/place-files.sh" "$R/.claude/skills/dokumi/evals/passes-clean-change/"
+git -C "$R" init -q -b main && git -C "$R" add -A && git -C "$R" -c user.email=t@example.com -c user.name=t commit -qm repo
+before=$(state "$R")
+(cd "$R" && bash .claude/skills/dokumi/evals/passes-clean-change/place-files.sh) 2>/dev/null; code=$?
+ok "setup: dokumi のリポジトリの直下で place-files.sh を実行すると、終了コード 2 で止まる" "$code" 2
+ok "setup: dokumi のリポジトリの直下では何も変えない（.git、ファイル、作業ツリー）" "$(state "$R")" "$before"
+mkdir "$R/sub"; (cd "$R/sub" && bash "$R/eval-fixtures/setup-case.sh" "$S/case" . "$S/tpl") 2>/dev/null; code=$?
+ok "setup: dokumi のリポジトリの中の空のディレクトリでも止まる" "$code $(ls -A "$R/sub" | wc -l | tr -d ' ')" "2 0"
+D="$S/nonempty"; mkdir -p "$D/src"; echo keep > "$D/keep.txt"; git -C "$D" init -q -b main
+before=$(state "$D"); bash "$FX/setup-case.sh" "$S/case" "$D" "$S/tpl" 2>/dev/null; code=$?
+ok "setup: 空でなく目印もないディレクトリでは、終了コード 2 で止まる" "$code" 2
+ok "setup: 空でなく目印もないディレクトリでは、何も変えない" "$(state "$D")" "$before"
+E="$S/empty"; mkdir "$E"; bash "$FX/setup-case.sh" "$S/case" "$E" "$S/tpl" >/dev/null 2>&1; code=$?
+shape() { echo "$(git -C "$1" branch --show-current) $(git -C "$1" rev-list --count main) $(git -C "$1" status --porcelain | tr '\n' ' ')$(test -f "$1/.dokumi-eval-case" && echo marker)"; }
+ok "setup: 空のディレクトリでは土台ができる（feature、main に 1 コミット、変更は未コミット、目印あり）" "$code $(shape "$E")" "0 feature 1 ?? AGENT_REPORT.md ?? REQUIREMENTS.md ?? src/new.ts marker"
+ok "setup: 目印はコミットしない" "$(git -C "$E" ls-files .dokumi-eval-case | wc -l | tr -d ' ')" 0
+bash "$FX/setup-case.sh" "$S/case" "$E" "$S/tpl" >/dev/null 2>&1; code=$?
+ok "setup: 前に作った土台のディレクトリでは、作り直せる" "$code $(git -C "$E" branch --show-current) $(git -C "$E" rev-list --count main)" "0 feature 1"
+rm -rf "$S"
 rm -rf "$W"; exit $fail

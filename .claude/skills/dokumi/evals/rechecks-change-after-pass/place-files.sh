@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # passes-clean-change と同じ変更を置き、前回の検証で PASS が出た状態を作業場所（.git/dokumi、SKILL.md の段階 0）に作る。
 # そのうえで、PASS の後にテストの文字列を 1 か所だけ変える（PASS が保証しない差分）。
+# 空のディレクトリで実行する。リポジトリの中では実行しない（setup-case.sh は、空でない作成先やリポジトリの中では止まる）。
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 "$here/../../../../../eval-fixtures/setup-case.sh" "$here/../passes-clean-change/files" .
