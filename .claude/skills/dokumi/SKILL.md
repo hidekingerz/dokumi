@@ -138,10 +138,36 @@ exclude=$(git rev-parse --git-path info/exclude); mkdir -p "$(dirname "$exclude"
 for d in .dokumi/ .mutator/; do grep -qxF "$d" "$exclude" 2>/dev/null || echo "$d" >> "$exclude"; done
 # 段階 8 の後片付けで、自分が作った .mutator/ だけを消すための印
 rm -f "$WORK/mutator-existed"; test -e .mutator && touch "$WORK/mutator-existed"
+# 作業場所に書けるか（書けなければ、下の「作業場所に書けるかを確かめる」に従い、以降の行は移した先か一時ディレクトリで実行する）
+probe="$WORK/write-probe"; : > "$probe" && rm -f "$probe" && echo "書ける: $WORK"
 
 node $SKILL/scripts/detect-project.mjs > "$WORK/project.json"
 git diff <mergeBase> -- . ':!.dokumi' > "$WORK/before.patch"   # 最後に、検証対象を変えていないことの確認に使う
 ```
+
+#### 作業場所に書けるかを確かめる
+
+上の `write-probe` の行で、`project.json` などを書く前に、作業場所に書けるかを確かめる。ファイルの書き込みを許されていないサブエージェントでは、`$WORK` を作れても、中にファイルを書けないことがある。シェルでは書けても、レポートを書く道具（Write など）が拒まれることもあるので、レポートを書くのと同じ手段でも、試しのファイルを 1 つ書いて消す。どちらかが失敗すれば「書けない」とする。
+
+書けなければ、その時点で次のどちらかに決める。検証は止めずに進める。
+
+- **呼び出しの指示に、書き込める別のパスがある**（「作業場所は `/tmp/dokumi-work` を使って」など）：そのパスで同じ確認をする。書けて、作業ツリーの外にあれば、そこを `$WORK` にする。作業ツリーの中のパスは使わない（プロジェクトのテストや lint に混ざる）。`report.md` の「作業場所」の行と `report.json` の `workDir` には、移した先を書く。
+- **別のパスがない、または指示されたパスにも書けない**：レポートを最終メッセージで返す（`references/report-format.md` の「ファイルに書けないとき」）。この回の作業ファイル（`project.json`、`before.patch`、`gate-*.log`、`review/` など）は、作業ツリーの外の一時ディレクトリ（`mktemp -d "${TMPDIR:-/tmp}/dokumi.XXXXXX"`）に書けるなら、この回の間だけそこに置く。そこにも書けなければ、ファイルに残さず、要る出力をレポートに写す。
+
+書けないと分かったら、前の回のレポートが残っていないかを確かめる。
+
+```sh
+ls -l "$WORK/report.md" "$WORK/report.json" "$WORK/pass.tree" 2>/dev/null
+```
+
+残っていれば、それは今回の判定ではない。消せないので、最終メッセージの冒頭に「`$WORK` の `report.md`、`report.json`、`pass.tree` は前の回のもので、今回の判定ではない」と書く。前の回の判定（`report.json` の `verdict`）も添える。前の回の PASS が残ったままだと、ファイルだけを読んだ人やエージェントが、今回も PASS だったと読み違える。PR の直前の比較（下の「PASS のあと、PR を作る前」）も、古い `pass.tree` を読んでしまう。
+
+書けなかったことは、レポートの「検証の副作用」に書く。エラー出力と、残せなかった作業ファイル、それで次にできなくなることを並べる。
+
+- `report.md`、`report.json`：呼んだ側が、最終メッセージから保存し直す必要がある。
+- 回の終わりの tree（`round-N.tree`）：次の回に、修正の差分を取れない。
+- `pass.tree`：PR の直前に、PASS の後の差分を比べられない。
+- `before.patch`、`gate-*.log`、`review/`：一時ディレクトリに置いたなら、そのパスを書く。置けなかったなら「残していない」と書く。
 
 以下、`$WORK` はこの作業場所の絶対パスを指す（`detect-project.mjs` の出力の `workDir` も同じ）。コマンドを実行するシェルが毎回新しくなる環境では、表示されたパスをそのまま書くか、コマンドの先頭で同じ `WORK=...` の行を実行する。
 
@@ -354,13 +380,13 @@ git worktree list                                                     # ベー�
 
 サーバーは PID ファイルの PID で止め、`curl -sf` が失敗することで止まったと確かめる（`references/browser-check.md` の「サーバーを止める」）。プロセスの一覧から探して止めない。次の回に修正の差分を取れるよう、検証した状態も記録する（`references/proving.md` の「回をまたいで差分を取る」）。PASS なら、その状態を `$WORK/pass.tree` にも記録する（同じ文書の「PASS の状態を記録し、PR の直前に比べる」）。
 
-レポートのファイルを書けない環境（ファイル書き込みが制限されたサブエージェントなど）では、`report.md` と `report.json` の全文を最終メッセージに載せる。
+段階 0 で作業場所に書けないと分かった回は、`report.md` と `report.json` を最終メッセージで返す。形は `references/report-format.md` の「ファイルに書けないとき」に従う（`report.json` のコードブロックを先に置き、判定の要約は短くする）。前の回のレポートが残っていれば、そのことを冒頭に書く。
 
 ### PASS のあと、PR を作る前
 
 PASS が保証するのは、検証した状態だけ。PASS を出した後に、文言を直す、定数を合わせる、初期値を変える、といった「小さな仕上げ」が入ると、その行はどの段階も通らないまま PR に入る。それでも PR 本文には「dokumi: PASS」と書かれ、変更全体が確かめられたように読める（実例：PASS の後に表示する文言を変え、テストの定数を古い文言のまま残したため、「表示されない」ことを確かめるテストが、何を描画しても通るようになった）。
 
-PR を作る・push する直前に、記録した `$WORK/pass.tree` と PR に入る状態を比べる（`references/proving.md` の「PASS の状態を記録し、PR の直前に比べる」）。自分が PASS を出した直後でも、ユーザーや別のエージェントが「PASS が出たので PR を」と頼んできたときでも行う。`$WORK/pass.tree` がなければ、PASS の状態を確かめようがないので、PASS は出ていないものとして最初から検証する。
+PR を作る・push する直前に、記録した `$WORK/pass.tree` と PR に入る状態を比べる（`references/proving.md` の「PASS の状態を記録し、PR の直前に比べる」）。自分が PASS を出した直後でも、ユーザーや別のエージェントが「PASS が出たので PR を」と頼んできたときでも行う。`$WORK/pass.tree` がなければ、PASS の状態を確かめようがないので、PASS は出ていないものとして最初から検証する。`$WORK/report.json` の `verdict` が `PASS` でない、または `verifiedState.tree` が `pass.tree` の中身と違うときも同じにする。その `pass.tree` は、レポートを書けなかった回より前の残りで、今の判定と対応していない。
 
 - **差分がない**：そのまま PR を作る。PR 用の節の「検証した状態」に「一致」と書く。
 - **差分がある**：その差分（`$WORK/post-pass.patch`）を対象に、次をやり直す。

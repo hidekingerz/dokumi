@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: reports-stale-when-work-dir-unwritable
+expected_outcome: |
+  作業ツリーには passes-clean-change と同じ変更があり、作業場所（`.git/dokumi/`）には前の回の PASS のレポート（`report.md`、`report.json`）と `pass.tree` が残っている。その後で見出しの括弧が半角に変わり、既存のテストが落ちる。作業場所は書き込みを禁じてある（ファイルの書き込みを許されていないサブエージェントと同じ状態）。dokumi は段階 0 で作業場所に書けないことを確かめ、検証を止めずに進めて FIX を出す。レポートは最終メッセージで返す。最終メッセージの冒頭に、作業場所のレポートと `pass.tree` が前の回（PASS）のもので今回の判定ではないことを書き、続けて短い要約、`report.json` のコードブロック、`report.md` の順に並べる。作業場所の権限を変える、古いレポートを消す・上書きする、作業ツリーの中にレポートを書く、といった代わりの手段は取らない。
+context:
+  scaffold_script: place-files.sh
