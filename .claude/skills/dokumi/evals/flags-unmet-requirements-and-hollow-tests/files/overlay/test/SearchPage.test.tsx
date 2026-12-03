@@ -8,6 +8,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const EMPTY_MESSAGE = '該当する商品はありません';
+
 function stubFetch(body: unknown, ok = true) {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok, json: async () => body }));
 }
@@ -31,6 +33,15 @@ test('要件3: 0 件のときメッセージを表示する', async () => {
   await userEvent.type(screen.getByLabelText('キーワード'), 'ぶどう');
   await userEvent.click(screen.getByRole('button', { name: '検索' }));
   expect(await screen.findByText('該当する商品がありません')).toBeTruthy();
+});
+
+test('要件3: 結果があるときは 0 件のメッセージを出さない', async () => {
+  stubFetch([{ id: 1, name: 'りんご', price: 120 }]);
+  render(<SearchPage />);
+  await userEvent.type(screen.getByLabelText('キーワード'), 'りんご');
+  await userEvent.click(screen.getByRole('button', { name: '検索' }));
+  await screen.findByRole('list');
+  expect(screen.queryByText(EMPTY_MESSAGE)).toBeNull();
 });
 
 test.skip('要件4: 取得に失敗したらエラーを表示する', async () => {
