@@ -10,11 +10,11 @@
 |---|---|
 | プロジェクトの依存（`axe-core` か `@axe-core/playwright`） | `node_modules/axe-core/axe.min.js` を `AXE_PATH` に渡す |
 | 環境（`node -e "console.log(require.resolve('axe-core/axe.min.js'))"` が通る） | 出力されたパスを `AXE_PATH` に渡す |
-| どちらにもない | プロジェクトの外（`.dokumi/tools/`）に取得する（下） |
+| どちらにもない | プロジェクトの外（作業場所の `$WORK/tools/`）に取得する（下） |
 
 ```sh
-mkdir -p .dokumi/tools && (cd .dokumi/tools && npm pack axe-core@4 --silent && tar -xzf axe-core-*.tgz)
-# → .dokumi/tools/package/axe.min.js
+mkdir -p "$WORK/tools" && (cd "$WORK/tools" && npm pack axe-core@4 --silent && tar -xzf axe-core-*.tgz)
+# → $WORK/tools/package/axe.min.js（AXE_PATH を渡さなければ axe-scan.mjs はここを読む）
 ```
 
 `npm pack` は配布物を取ってくるだけで、`package.json` もロックファイルも `node_modules` も変えない。取得できないとき（ネットワークに出られない）だけ、「axe なしのため自動検査は未実施」と書く。
@@ -24,7 +24,7 @@ mkdir -p .dokumi/tools && (cd .dokumi/tools && npm pack axe-core@4 --silent && t
 `scripts/axe-scan.mjs` の `scan` を、`browser-check.mjs` から呼ぶ。
 
 ```js
-// AXE_PATH=.dokumi/tools/package/axe.min.js node .dokumi/browser-check.mjs
+// BASE_URL=<url> node "$WORK/browser-check.mjs"（AXE_PATH を省くと $WORK/tools/package/axe.min.js を読む）
 import { scan } from '<このスキルのディレクトリ>/scripts/axe-scan.mjs';
 
 const scans = [];

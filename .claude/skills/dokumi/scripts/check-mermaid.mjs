@@ -3,16 +3,27 @@
 // 記法が崩れた図は、GitHub ではエラーの表示になる。レポートに図を付けたら、渡す前にこれを通す。
 //
 // 使い方: node check-mermaid.mjs <file.md>... [--out <dir>]
-//   描画できた図は <dir>/diagram-<番号>.png に保存する（既定: .dokumi/shots）。保存した画像は自分で開いて見る。
-//   MERMAID_PATH  mermaid.min.js の場所（既定: .dokumi/tools/mermaid/package/dist/mermaid.min.js）
+//   描画できた図は <dir>/diagram-<番号>.png に保存する（既定: <作業場所>/shots）。保存した画像は自分で開いて見る。
+//   MERMAID_PATH  mermaid.min.js の場所（既定: <作業場所>/tools/mermaid/package/dist/mermaid.min.js）
+//   作業場所は `git rev-parse --path-format=absolute --git-path dokumi`（SKILL.md の段階 0）。git が使えなければ ./.dokumi
 //   CHROME_PATH   Chromium の実行ファイル（Playwright が自分のブラウザを見つけられないとき）
 // 終了コード: 0 = 全部描画できた（図が 1 つもない場合も 0）, 1 = 描画できない図がある, 2 = 実行できなかった
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 
+let workDir;
+try {
+  workDir = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-path', 'dokumi'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  }).trim();
+} catch {
+  workDir = resolve('.dokumi');
+}
 const files = [];
-let outDir = resolve('.dokumi/shots');
+let outDir = join(workDir, 'shots');
 for (let i = 2; i < process.argv.length; i++) {
   if (process.argv[i] === '--out') outDir = resolve(process.argv[++i] ?? '.');
   else files.push(process.argv[i]);
@@ -44,7 +55,7 @@ if (blocks.length === 0) {
   process.exit(0);
 }
 
-const mermaidPath = process.env.MERMAID_PATH ?? '.dokumi/tools/mermaid/package/dist/mermaid.min.js';
+const mermaidPath = process.env.MERMAID_PATH ?? join(workDir, 'tools/mermaid/package/dist/mermaid.min.js');
 if (!existsSync(mermaidPath)) fail(`mermaid.min.js がありません: ${mermaidPath}（references/report-format.md の「図を確かめる」の手順で取得する）`);
 let chromium;
 try {

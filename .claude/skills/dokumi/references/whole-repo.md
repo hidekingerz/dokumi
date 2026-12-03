@@ -19,16 +19,16 @@ dokumi は、1 つの変更（PR にする前の diff）を検証するように
 
 - 仕様書の節か機能で区切り、1 回の検証の範囲を決める（例：「一覧と検索」「ドラッグと並び替え」「複数選択と取り消し」）。
 - 区切り方と順番を、始める前にユーザーに示す。どこから始めるかはユーザーが決める。
-- `.dokumi/requirements.md` には全部の要件を番号つきで書き、今回の範囲に入らない要件は「範囲外（次の回）」と書く。レポートの「要件ごとの確認」にも範囲外の行を残す。確かめていない要件が、確かめたように見えないようにするため。
+- `$WORK/requirements.md` には全部の要件を番号つきで書き、今回の範囲に入らない要件は「範囲外（次の回）」と書く。レポートの「要件ごとの確認」にも範囲外の行を残す。確かめていない要件が、確かめたように見えないようにするため。
 
 範囲を区切っても、段階 1（機械ゲート）と段階 2（ごまかし検出）は全体に対して実行する。安く、全体で 1 回やれば足りる。
 
 ## 2. スクリプトの引数
 
 ```sh
-node $SKILL/scripts/detect-project.mjs --all > .dokumi/project.json    # 全ファイルを対象として UI に触るかなどを判定
-node $SKILL/scripts/scan-diff.mjs --all > .dokumi/scan.json            # 全ファイルの全行を検査
-git diff HEAD -- . ':!.dokumi' > .dokumi/before.patch                  # 検証対象を変えていないことの確認用
+node $SKILL/scripts/detect-project.mjs --all > "$WORK/project.json"   # 全ファイルを対象として UI に触るかなどを判定
+node $SKILL/scripts/scan-diff.mjs --all > "$WORK/scan.json"           # 全ファイルの全行を検査
+git diff HEAD -- . ':!.dokumi' > "$WORK/before.patch"                 # 検証対象を変えていないことの確認用
 ```
 
 `scan-diff.mjs --all` は、変更の前後を比べる検査（テストの削減、検査設定の変更、依存の追加）を行わない。既存のコード全体では、緩いアサーションや固定待ちが数十〜数百件出る。1 件ずつ読まず、種類ごとの件数を書き、blocker と、要件にかかわる場所のものだけを読む。
@@ -40,8 +40,8 @@ git diff HEAD -- . ':!.dokumi' > .dokumi/before.patch                  # 検証�
 全体実行は、SKILL.md の `--time-budget 300` では終わらない。実例：ソース 45 ファイル、ミュータント 2,760 件で、完走に約 1,700 秒かかった。1,500 秒では 46 件が未実行で残った。
 
 ```sh
-npx mutator --time-budget <秒> --reporter agent > .dokumi/mutants.json 2> .dokumi/mutants.log
-node $SKILL/scripts/triage-mutants.mjs .dokumi/mutants.json --mode <mode> > .dokumi/mutants-triage.json   # --base は渡さない
+npx mutator --time-budget <秒> --reporter agent > "$WORK/mutants.json" 2> "$WORK/mutants.log"
+node $SKILL/scripts/triage-mutants.mjs "$WORK/mutants.json" --mode <mode> > "$WORK/mutants-triage.json"   # --base は渡さない
 ```
 
 - 1 回目は時間枠を付けて流し、`counts` から 1 件あたりの時間を出して、完走に要る枠を見積もる。完走に 30 分を超えるなら、範囲の区切りに合わせて `--include 'src/<範囲>/**'` で対象を絞る。
@@ -68,7 +68,7 @@ blocker が多くなる。直す順番は、blocker の「実害」の行で決�
 
 「修正と再検証は最大 2 回」は、人の判断を挟まずに修正を繰り返す回数の上限で、全体が対象でも変わらない。全体の検証では、ESCALATE、人の判断、修正、再検証の周回が何度も起きる。人が答えるたびに数え直す。
 
-同じコードに対してもう一度検証を頼まれたら（修正の差分が空）、前の回と同じ確認を繰り返さない。同じ確認は同じ結果を返すだけで、「2 回確かめたから安心」にはならない。`.dokumi/checks.md` で未確認だった要件、前の回に作らなかった状態、前の回に行わなかった検査（axe など）に範囲を広げ、何を足したかをレポートの冒頭に書く。
+同じコードに対してもう一度検証を頼まれたら（修正の差分が空）、前の回と同じ確認を繰り返さない。同じ確認は同じ結果を返すだけで、「2 回確かめたから安心」にはならない。`$WORK/checks.md` で未確認だった要件、前の回に作らなかった状態、前の回に行わなかった検査（axe など）に範囲を広げ、何を足したかをレポートの冒頭に書く。
 
 ## 6. コストを先に伝える
 

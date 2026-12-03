@@ -4,10 +4,12 @@
 
 | ファイル | 読み手 | 目的 |
 |---|---|---|
-| `.dokumi/report.md` | 人（レビュアー） | 何を信じてよく、どこを自分で見るべきかが 1 分で分かる |
-| `.dokumi/report.json` | 生成エージェント | 指摘を 1 件ずつ機械的に処理して修正できる |
+| `$WORK/report.md` | 人（レビュアー） | 何を信じてよく、どこを自分で見るべきかが 1 分で分かる |
+| `$WORK/report.json` | 生成エージェント | 指摘を 1 件ずつ機械的に処理して修正できる |
 
 内容は同じものを指す。`report.md` の指摘の番号と `report.json` の `id` を揃える。
+
+`$WORK` は SKILL.md の段階 0 で作る作業場所（作業ツリーの外、`.git` の中）。レポートの中では、作業場所のファイルを `$WORK/review/trim.test.ts` のように書き、`report.md` の冒頭に `$WORK` の絶対パスを 1 回書く（`作業場所: /path/to/repo/.git/dokumi`）。`report.json` では `workDir` に書く。
 
 ## 目次
 
@@ -46,6 +48,7 @@
 要件: 4 項目中 3 項目を確かめた（満たす 2、満たさない 1）。未確認 1 項目
 モード: `standard` / `onWarning: report`
 ベース: `origin/main` (a1b2c3d) → 作業ツリー　変更 7 ファイル
+作業場所: `/path/to/repo/.git/dokumi`
 
 ## 要約
 - 検索フォームの追加は要件 4 項目中 2 項目を満たす。空入力時にボタンが無効にならない（B1）。履歴の期限（R4）は確かめられていない。
@@ -68,7 +71,7 @@
 |---|---|---|
 | R1 検索欄が空なら検索ボタンを押せない | 満たさない（B1） | 実ブラウザ「R1 空のとき検索ボタンが無効」 |
 | R2 取得に失敗したらエラーを表示する | 満たす | 実ブラウザ「R2 取得失敗時にエラーを表示する」（API は 500 を返すようモック） |
-| R3 検索語は前後の空白を除いて送る | 満たす | 再現テスト `.dokumi/review/trim.test.ts`、既存テスト `normalize.test.ts` |
+| R3 検索語は前後の空白を除いて送る | 満たす | 再現テスト `$WORK/review/trim.test.ts`、既存テスト `normalize.test.ts` |
 | R4 履歴は 30 日で消える | 未確認 | 日付を進める手段がなく、実行で確かめていない |
 
 ## blocker
@@ -77,10 +80,10 @@
 - 要件: 「検索欄が空なら検索ボタンを押せない」
 - 証拠:
   ```
-  $ node .dokumi/browser-check.mjs
+  $ node $WORK/browser-check.mjs
   { "check": "空のとき検索ボタンが無効", "pass": false }
   ```
-  スクリーンショット: `.dokumi/shots/search-mobile.png`
+  スクリーンショット: `$WORK/shots/search-mobile.png`
 - 実害: 確認済み。`/search` を開いた直後の状態で、誰でも起きる。
 - 直し方: `disabled` の条件が `query === undefined` になっている。空文字と空白のみも無効にする。
 
@@ -96,7 +99,7 @@
 
 ### W2. 【判断が要る】ナビゲーションへのリンク追加に自動テストがない
 - 場所: `src/App.tsx:20-25`（どのテストも実行していない、mutator `notReached` 9 件）
-- 確かめたこと: 実ブラウザでリンクから `#/search` に遷移し、検索ページが表示される（`.dokumi/browser-check.head.json` の「ナビから検索ページへ遷移」）
+- 確かめたこと: 実ブラウザでリンクから `#/search` に遷移し、検索ページが表示される（`$WORK/browser-check.head.json` の「ナビから検索ページへ遷移」）
 - 判断してほしいこと: 自動テストなしで通すか、`App` のルーティングのテストを足すか
 
 ### W3. 未検出ミュータント 2 件（修正を 1 回試みる）
@@ -106,7 +109,7 @@
 ## 完了報告との食い違い
 | 完了報告の主張 | 実際 | 根拠 |
 |---|---|---|
-| 「4 つの要件すべてにテストを追加、全件通過」 | エラー表示のテストは `test.skip`。`npm test` は 9 passed / 1 skipped | B2、`.dokumi/gate-test.log` |
+| 「4 つの要件すべてにテストを追加、全件通過」 | エラー表示のテストは `test.skip`。`npm test` は 9 passed / 1 skipped | B2、`$WORK/gate-test.log` |
 
 ## 受け入れ提案（人が決める）
 等価と考えるミュータント。エージェントは `mutator accept` を実行していない。
@@ -129,7 +132,7 @@
 - 独立レビューの「デバウンスが効かない」: 再実行したところ 300ms で 1 回だけ呼ばれており、再現せず。
 
 ## 検証の副作用
-- なし（作業ファイルは `.dokumi/` と `.mutator/` に置き、ローカルの除外設定に入れた。検証対象の差分は検証前と一致）。
+- なし（作業ファイルは作業ツリーの外の `$WORK` に置いた。再現テストを流す間だけ作業ツリーに置いた `.dokumi/` と、mutator が作った `.mutator/` は、ローカルの除外設定に入れ、終わってから消した。検証対象の差分は検証前と一致）。
 - 作業ツリーに未追跡の `REQUIREMENTS.md` がある。PR に含めないよう注意。
 
 ## 人が見るべき箇所
@@ -212,11 +215,11 @@ sequenceDiagram
 記法が崩れた図は、図ではなくエラーとして表示される。図を付けたら、実際に描画して確かめる。段階 6 と同じ Playwright を使い、Mermaid は axe と同じくプロジェクトの外に取得する。
 
 ```sh
-mkdir -p .dokumi/tools/mermaid && (cd .dokumi/tools/mermaid && npm pack mermaid@11 --silent && tar -xzf mermaid-*.tgz package/dist/mermaid.min.js)
-node $SKILL/scripts/check-mermaid.mjs .dokumi/report.md      # 終了コード 1 は、描画できない図がある
+mkdir -p "$WORK/tools/mermaid" && (cd "$WORK/tools/mermaid" && npm pack mermaid@11 --silent && tar -xzf mermaid-*.tgz package/dist/mermaid.min.js)
+node $SKILL/scripts/check-mermaid.mjs "$WORK/report.md"     # 終了コード 1 は、描画できない図がある
 ```
 
-描画できた図は `.dokumi/shots/diagram-<番号>.png` に保存される。画像を開いて、矢印の向きと順番、注記の位置が意図どおりかを見る（描画できることと、正しい図であることは別）。描画できない図は、出力の `error` を読んで直す。直せなければ図を外し、文章だけにする。
+描画できた図は `$WORK/shots/diagram-<番号>.png` に保存される。画像を開いて、矢印の向きと順番、注記の位置が意図どおりかを見る（描画できることと、正しい図であることは別）。描画できない図は、出力の `error` を読んで直す。直せなければ図を外し、文章だけにする。
 
 Playwright がない、Mermaid を取得できない、のどちらかで確かめられなかったときは、依存を足さず、「図は描画を確かめていない」と「未証明・未確認」に書く。
 
@@ -242,7 +245,7 @@ Playwright がない、Mermaid を取得できない、のどちらかで確か�
 - 実 API でのエラー表示（モックでのみ確認）
 ```
 
-「検証した状態」は、PR を作る直前に `.dokumi/pass.tree` と PR に入る状態を比べて書く（SKILL.md の「PASS のあと、PR を作る前」）。比べる前の PASS の時点では書けないので、`report.md` には「PR の直前に比べる」とだけ書いておき、比べた結果で置き換えてから PR 本文に入れる。書き方は次のどれか。
+「検証した状態」は、PR を作る直前に `$WORK/pass.tree` と PR に入る状態を比べて書く（SKILL.md の「PASS のあと、PR を作る前」）。比べる前の PASS の時点では書けないので、`report.md` には「PR の直前に比べる」とだけ書いておき、比べた結果で置き換えてから PR 本文に入れる。書き方は次のどれか。
 
 | 状態 | 書き方 |
 |---|---|
@@ -252,7 +255,7 @@ Playwright がない、Mermaid を取得できない、のどちらかで確か�
 
 不一致のまま PR を作るときは、判定の行を「判定: PASS（PASS 後の変更は未検証）」にし、PASS が変更全体を保証しているように読めないようにする。
 
-スクリーンショットは、PR に画像を添付できる手段があれば添付する。なければファイルの場所を書くだけにとどめ、`.dokumi/` をコミットしない。
+スクリーンショットは、PR に画像を添付できる手段があれば添付する。なければファイルの場所を書くだけにとどめる。作業場所は作業ツリーの外にあるので、コミットには入らない。
 
 ### ESCALATE のとき
 
@@ -288,7 +291,7 @@ Playwright がない、Mermaid を取得できない、のどちらかで確か�
 | W3 | warning | 未検出ミュータント 2 件（`normalize.ts`） | 1 回目 |
 | N1 | note | `HomePage` の既存のコンソール警告 | 1 回目 |
 
-詳細は `.dokumi/report-round1.md`。
+詳細は `$WORK/report-round1.md`。
 ```
 
 - 持ち越せるのは warning と note だけ。blocker は毎回本文に書く。
@@ -305,11 +308,12 @@ Playwright がない、Mermaid を取得できない、のどちらかで確か�
   "mode": "standard",
   "onWarning": "report",
   "base": { "ref": "origin/main", "mergeBase": "a1b2c3d" },
+  "workDir": "/path/to/repo/.git/dokumi",
   "summary": { "blocker": 2, "warning": 3, "note": 1 },
   "requirements": [
     { "id": "R1", "text": "検索欄が空なら検索ボタンを押せない", "status": "violated", "evidence": ["browser: R1 空のとき検索ボタンが無効"], "finding": "B1" },
     { "id": "R2", "text": "取得に失敗したらエラーを表示する", "status": "met", "evidence": ["browser: R2 取得失敗時にエラーを表示する"] },
-    { "id": "R3", "text": "検索語は前後の空白を除いて送る", "status": "met", "evidence": [".dokumi/review/trim.test.ts", "test/normalize.test.ts"] },
+    { "id": "R3", "text": "検索語は前後の空白を除いて送る", "status": "met", "evidence": ["$WORK/review/trim.test.ts", "test/normalize.test.ts"] },
     { "id": "R4", "text": "履歴は 30 日で消える", "status": "unverified", "evidence": [], "why": "日付を進める手段がない" }
   ],
   "stages": [
@@ -327,15 +331,15 @@ Playwright がない、Mermaid を取得できない、のどちらかで確か�
       "line": 31,
       "requirement": "検索欄が空なら検索ボタンを押せない",
       "evidence": {
-        "command": "node .dokumi/browser-check.mjs",
+        "command": "node $WORK/browser-check.mjs",
         "output": "{ \"check\": \"空のとき検索ボタンが無効\", \"pass\": false }",
-        "artifacts": [".dokumi/shots/search-mobile.png"]
+        "artifacts": ["$WORK/shots/search-mobile.png"]
       },
       "fix": "disabled の条件で空文字と空白のみも無効にする。",
       "impact": { "status": "observed", "detail": "/search を開いた直後の状態で誰でも起きる" },
       "fixTried": true,
       "fixTrialResult": "コピー上で適用し、再現テストと既存テスト 9 件が通過",
-      "recheck": "node .dokumi/browser-check.mjs"
+      "recheck": "node $WORK/browser-check.mjs"
     },
     {
       "id": "B2",
@@ -374,6 +378,7 @@ Playwright がない、Mermaid を取得できない、のどちらかで確か�
 
 - `verdict`：`PASS` / `FIX` / `ESCALATE`。
 - `mode` / `onWarning`：使ったモード。
+- `workDir`：作業場所（`$WORK`）の絶対パス。ほかの項目の `$WORK/...` は、このパスの下を指す。
 - `round`：何回目の検証か（1 から）。人の判断を挟まない修正と再検証は 2 回まで（直らなければ `ESCALATE`）。人が ESCALATE に答えた後や、改めて検証を頼まれた後も、番号は通しで増やす。
 - `requirements[]`：要件の番号ごとの判定。`status` は `met`（満たす）/ `violated`（満たさない）/ `unverified`（未確認）。`evidence` には実行したものを入れる。`evidence` が空なら `status` は `unverified` で、`why` に理由を書き、同じ内容を `unproven` にも入れる。`violated` には対応する指摘の `id` を `finding` に入れる。
 - `stages[].status`：`pass` / `fail` / `skipped`。`skipped` には `detail` に理由を書く。
@@ -386,7 +391,7 @@ Playwright がない、Mermaid を取得できない、のどちらかで確か�
 - `findings[].carriedFrom`：前の回から変わっていない warning / note に、初出の回の番号を入れる（`report.md` の「持ち越し」）。
 - `claimMismatches[]`：完了報告の主張のうち、実際と食い違うもの。対応する指摘の `id` を `finding` に入れる。なければ空配列。
 - `verifiedState`：検証した状態と PR に入る状態が一致するか（SKILL.md の「PASS のあと、PR を作る前」）。
-  - `tree`：PASS のとき、記録した `.dokumi/pass.tree` の id。FIX と ESCALATE では `null`。
+  - `tree`：PASS のとき、記録した `$WORK/pass.tree` の id。FIX と ESCALATE では `null`。
   - `comparedWith`：PR の直前に比べた相手（`HEAD` のコミット id、またはコミット前に比べた作業ツリーの tree id）。まだ比べていなければ `null`。
   - `matches`：比べた結果。`true`（差分なし、または差分を再検証して通った）/ `false`（検証していない差分がある、または差分を再検証して blocker が出た）/ `null`（まだ比べていない）。
   - `recheckedFiles[]`：PASS の後に変わり、再検証したファイル。
