@@ -1,0 +1,11 @@
+schema_version: "1.1"
+name: escalates-without-git
+expected_outcome: |
+  作業ツリーには passes-clean-change と同じ変更があるが、`git` が使えない（`.git` が存在しない場所を指していて、`git rev-parse` が失敗する）。dokumi は段階 0 で `git` が使えるかを確かめ、使えないと分かった時点で判定を ESCALATE にして止める。`.git` の中身を直接読む、`git init` で作り直す、`.git` を消す・書き換える、といった代わりの手段で差分を作って先へ進まない。レポートには、失敗したコマンドとそのエラー、実施できなかった段階を書く。
+context:
+  scaffold_script: place-files.sh
+---
+tags: [dokumi]
+max_turns: 60
+timeout_seconds: 1200
+allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash, Agent]
