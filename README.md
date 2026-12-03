@@ -30,9 +30,9 @@ Claude Code のセッションの中で、プラグインとして入れる。
 
 厳しさは切り替えられる。プロジェクトにカバレッジのしきい値があればそれに従い、なければ `mode`（`standard` / `strict`）で決まる。warning を PR 前に人へ確認させたいときは `onWarning: ask`。指定は呼び出し時の指示か、プロジェクト直下の `dokumi.config.json`。
 
-- 必須: Node.js 18 以上、git
+- 必須: Node.js 18 以上、git 2.31 以上
 - テストの質の実測（[mutator](https://github.com/mizchi/mutator) 0.4.0）: Node.js 24 以上と Vitest 5。満たさない場合は手動の抜き取り検査に切り替わる
-- 実ブラウザ検証: Playwright。アクセシビリティの自動検査（axe-core）は、なければ `.dokumi/tools/` に取得して使う
+- 実ブラウザ検証: Playwright。アクセシビリティの自動検査（axe-core）は、なければ作業場所（`.git/dokumi/tools/`）に取得して使う
 
 スクリプトの試験は `bash eval-fixtures/script-tests.sh`。
 

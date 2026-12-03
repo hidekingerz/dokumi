@@ -41,9 +41,9 @@ Node.js が 24 未満でも、プロジェクトのテストが Node 24 で通�
 
 `npx -y @mizchi/mutator@0.4.0` のようにプロジェクト外から直接実行してはいけない。プロジェクトの Vitest と別の実体が読み込まれ、テストが通っているのに「ミュータントなしでテストが失敗（終了コード 4）」と誤って報告される（0.4.0 で確認）。必ずプロジェクトの `node_modules` に入れてから使う。
 
-プロジェクトに入っているバージョンが `0.4.0` でないときは、フラグと出力の項目名を記憶や推測で書かない。`npx mutator --help` と、実際の出力のキー（`node -e "const r=require('./.dokumi/mutants.json');console.log(Object.keys(r),Object.keys(r.gaps[0]??{}))"`）を先に読む。使ったバージョンはレポートに書く。0.3.0 では、この文書のフラグと `gaps` の項目がそのまま使えた。
+プロジェクトに入っているバージョンが `0.4.0` でないときは、フラグと出力の項目名を記憶や推測で書かない。`npx mutator --help` と、実際の出力のキー（`node -e "const r=require(process.argv[1]);console.log(Object.keys(r),Object.keys(r.gaps[0]??{}))" "$WORK/mutants.json"`）を先に読む。使ったバージョンはレポートに書く。0.3.0 では、この文書のフラグと `gaps` の項目がそのまま使えた。
 
-`.mutator/`（キャッシュとレポート）は、SKILL.md の段階 0 でローカルの除外設定に入れてある。プロジェクトが mutator を正式に導入するなら `.gitignore` に入れるべきだが、それは検証ではなくプロジェクト側の変更なので、レポートで提案するにとどめる。
+`.mutator/`（キャッシュとレポート）は、mutator が対象のプロジェクトの直下に作る。0.4.0 にはキャッシュの置き場所を変える指定がなく（`--report-dir` で変えられるのはレポートの出力先だけ）、作業場所の `$WORK` には移せない。SKILL.md の段階 0 でローカルの除外設定に入れてあり、段階 8 で、検証の前になかったなら消す（`$WORK/mutator-existed` がないとき）。消すとキャッシュもなくなるので、次の回の `--only <key>` はテストの初回実行からやり直す。プロジェクトが mutator を正式に導入するなら `.gitignore` に入れるべきだが、それは検証ではなくプロジェクト側の変更なので、レポートで提案するにとどめる。
 
 ## 実行
 
@@ -52,11 +52,11 @@ Node.js が 24 未満でも、プロジェクトのテストが Node 24 で通�
 ```sh
 # 1 回目：変更行だけ
 npx mutator --since <mergeBase> --time-budget 300 --reporter agent \
-  > .dokumi/mutants.json 2> .dokumi/mutants.log
+  > "$WORK/mutants.json" 2> "$WORK/mutants.log"
 
 # 2 回目：変更したテストが覆う既存コードまで広げ、全テストを当てる
 npx mutator --since <mergeBase> --include-test-changes --kill-matrix --time-budget 300 --reporter agent \
-  > .dokumi/mutants-wide.json 2> .dokumi/mutants-wide.log
+  > "$WORK/mutants-wide.json" 2> "$WORK/mutants-wide.log"
 ```
 
 | フラグ | 理由 |
@@ -145,7 +145,7 @@ mutator が実行して数えるのは、変更行のミュータントだけで
 ## 重大度の線引き
 
 ```sh
-node $SKILL/scripts/triage-mutants.mjs .dokumi/mutants.json --base <mergeBase> --mode <mode> > .dokumi/mutants-triage.json
+node $SKILL/scripts/triage-mutants.mjs "$WORK/mutants.json" --base <mergeBase> --mode <mode> > "$WORK/mutants-triage.json"
 ```
 
 終了コード 1 は「blocker あり」の意味で、スクリプトの失敗ではない（2 が失敗）。
@@ -199,7 +199,7 @@ node $SKILL/scripts/triage-mutants.mjs .dokumi/mutants.json --base <mergeBase> -
 再確認は該当ミュータントだけを数秒で行える。
 
 ```sh
-npx mutator --only <key> --only <key> --reporter agent > .dokumi/mutants-recheck.json
+npx mutator --only <key> --only <key> --reporter agent > "$WORK/mutants-recheck.json"
 ```
 
 `gaps` から消えていれば解消。多くは `counts.Killed` に入るが、到達していなかったミュータントは、到達させると `CompileError`（型検査を通らないので実行しない）に変わることがある。それも解消として扱う。まだ残るなら、同じ種類のテストを足すのではなく、入力かアサーションを見直す。

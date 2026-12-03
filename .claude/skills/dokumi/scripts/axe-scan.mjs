@@ -2,16 +2,24 @@
 // 使い方（references/axe.md）:
 //   import { scan } from '<このスキルのディレクトリ>/scripts/axe-scan.mjs';
 //   const result = await scan(page, '削除の確認ダイアログ');
-// axe.min.js の場所は環境変数 AXE_PATH で渡す（既定: .dokumi/tools/package/axe.min.js）。
+// axe.min.js の場所は環境変数 AXE_PATH で渡す（既定: <作業場所>/tools/package/axe.min.js）。
+// 作業場所は `git rev-parse --path-format=absolute --git-path dokumi`（SKILL.md の段階 0）。
 //
 // 返す値: { state, violations, incomplete, measured }
 //   violations  axe が違反と判定したもの（impact: critical / serious / moderate / minor）
 //   incomplete  axe が判定を保留したもの（「違反なし」ではない）
 //   measured    incomplete のうち color-contrast を、計算済みの色から測った結果。
 //               ratio が null のものは測れなかった（背景が画像、rgb 以外の色表記など）
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
-const axeSource = readFileSync(process.env.AXE_PATH ?? '.dokumi/tools/package/axe.min.js', 'utf8');
+const workDir = () =>
+  execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-path', 'dokumi'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  }).trim();
+const axeSource = readFileSync(process.env.AXE_PATH ?? join(workDir(), 'tools/package/axe.min.js'), 'utf8');
 
 // 今表示されている状態を 1 回検査する。state は「初期表示」「削除の確認ダイアログ」のような、状態の名前。
 export async function scan(page, state) {

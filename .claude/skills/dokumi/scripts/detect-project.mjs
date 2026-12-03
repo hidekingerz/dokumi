@@ -165,7 +165,10 @@ function checkEngines() {
 
 const base = resolveBase();
 const whole = args.includes('--all');
+// 作業場所（SKILL.md の段階 0）。作業ツリーの外（.git の中）にあり、worktree ごとに分かれる。
+const workDir = git('rev-parse', '--path-format=absolute', '--git-path', 'dokumi') || null;
 // 検証自身の作業ファイルと、対象リポジトリに置かれたこのスキル自身は、変更に数えない。
+// .dokumi/ は作業ツリーの中の一時置き場（再現テストなど）、.mutator/ は mutator が作る。
 const ownFiles = /^(\.dokumi|\.mutator)\/|(^|\/)\.claude\/skills\/dokumi\//;
 const changed = (
   whole
@@ -177,7 +180,8 @@ const changed = (
 const uiPattern = /\.(tsx|jsx|vue|svelte|astro|css|scss|sass|less|html|mdx)$|(^|\/)(tailwind|postcss)\.config\./;
 const testPattern = /(\.|\/)(test|spec)\.[cm]?[jt]sx?$|(^|\/)__tests__\//;
 
-// スキルの試験用ファイルや検証の作業ファイルのうち、テストらしい名前のもの。
+// スキルの試験用ファイルや、作業ツリーの中の一時置き場（.dokumi/）に残ったファイルのうち、テストらしい名前のもの。
+// 一時置き場は使い終わったら消すので、ここにあるのは前の回の消し忘れか、作業場所を移す前の版の残り。
 // プロジェクトのテストランナーは include を絞っていなければこれらも拾い、機械ゲートを落とす。
 function testFilesUnder(dir, limit = 20) {
   const found = [];
@@ -206,6 +210,7 @@ console.log(
   JSON.stringify(
     {
       root,
+      workDir,
       packageManager,
       framework,
       commands,
@@ -229,7 +234,7 @@ console.log(
         testFilesUnderWork,
         note:
           testFilesUnderSkills.length + testFilesUnderWork.length > 0
-            ? 'テストらしい名前のファイルが .claude/skills か .dokumi にある（各 20 件まで列挙）。プロジェクトのテストランナーや lint が拾うと、変更と無関係に機械ゲートが落ちる。段階 1 はこれらのパスを除いて実行する。'
+            ? 'テストらしい名前のファイルが .claude/skills か .dokumi（作業ツリーの中の一時置き場の残り）にある（各 20 件まで列挙）。プロジェクトのテストランナーや lint が拾うと、変更と無関係に機械ゲートが落ちる。段階 1 はこれらのパスを除いて実行する。'
             : null,
       },
       diff: {

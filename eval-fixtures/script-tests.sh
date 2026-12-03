@@ -59,7 +59,11 @@ q() { echo "$det" | node -e "const p=JSON.parse(require('fs').readFileSync(0));c
 ok "detect: スキル自身のファイルを変更に数えない" "$(q 'p.diff.all.filter(f=>f.includes(".claude/skills/dokumi/")).length')" 0
 ok "detect: スキルの試験用ファイルで touchesUi にならない" "$(q 'p.diff.touchesUi')" false
 ok "detect: テストランナーが拾い得るスキル内のテストを報告する" "$(q 'p.interference?.testFilesUnderSkills?.join(",")')" ".claude/skills/dokumi/evals/c/files/overlay/test/Page.test.tsx"
-ok "detect: .dokumi の中のテストも報告する" "$(q 'p.interference?.testFilesUnderWork?.join(",")')" ".dokumi/review/repro.test.ts"
+ok "detect: 作業ツリーの中の一時置き場（.dokumi）に残ったテストも報告する" "$(q 'p.interference?.testFilesUnderWork?.join(",")')" ".dokumi/review/repro.test.ts"
+ok "detect: 作業場所（workDir）は作業ツリーの外の .git/dokumi" "$(q 'p.workDir')" "$(cd "$W" && pwd -P)/.git/dokumi"
+git worktree add -q --detach "$W.linked" HEAD
+ok "detect: worktree の作業場所は worktree ごとに分かれ、その作業ツリーの外にある" "$(cd "$W.linked" && node "$SK/detect-project.mjs" --base main | node -e 'const p=JSON.parse(require("fs").readFileSync(0));const t=require("child_process").execSync("git rev-parse --show-toplevel",{encoding:"utf8"}).trim();console.log(p.workDir.endsWith("/.git/worktrees/"+require("path").basename(t)+"/dokumi")+" "+p.workDir.startsWith(t+"/"))')" "true false"
+git worktree remove --force "$W.linked"
 git add src && git commit -qm third
 det=$(node "$SK/detect-project.mjs" --all)
 ok "detect --all: 差分がなくても全ファイルを対象にする" "$(q 'p.diff.touchesUi+" "+p.diff.all.includes("src/index.html")+" "+p.diff.whole')" "true true true"

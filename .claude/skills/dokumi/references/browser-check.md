@@ -14,7 +14,7 @@
 
 ## 1. 何を確かめるかを先に決める
 
-`.dokumi/requirements.md` の各項目を、画面上の操作と期待結果に書き直し、`.dokumi/checks.md` に表で残す。**要件の番号を 1 つも飛ばさない。** 全部の番号を表に並べてから、操作を埋める。
+`$WORK/requirements.md` の各項目を、画面上の操作と期待結果に書き直し、`$WORK/checks.md` に表で残す（`$WORK` は SKILL.md の段階 0 で作る作業場所）。**要件の番号を 1 つも飛ばさない。** 全部の番号を表に並べてから、操作を埋める。
 
 | 要件 | 確かめる場所 | 操作 | 期待する結果 |
 |---|---|---|---|
@@ -37,21 +37,25 @@
 `project.json` の `commands.dev` を、自分のプロセスグループで起動する。こうしておくと、子や孫のプロセス（`npm` → `node` → `vite`）ごと確実に止められる。PID はグループの先頭になるシェル自身に書かせる（`$!` は `setsid` の PID で、グループの ID と一致しないことがある）。
 
 ```sh
-setsid sh -c 'echo $$ > .dokumi/dev.pid; exec npm run dev' > .dokumi/dev-server.log 2>&1 &
+setsid sh -c 'echo $$ > "$1/dev.pid"; exec npm run dev' sh "$WORK" > "$WORK/dev-server.log" 2>&1 &
 ```
+
+作業場所のパスは、引数（`sh "$WORK"` の `$1`）で内側のシェルに渡す。
 
 macOS には `setsid` コマンドがない。`command -v setsid` で確かめ、なければ `setsid` を次の形に置き換える（以下の例も同じ）。
 
 ```sh
-perl -MPOSIX -e 'setsid(); exec @ARGV' sh -c 'echo $$ > .dokumi/dev.pid; exec npm run dev' > .dokumi/dev-server.log 2>&1 &
+perl -MPOSIX -e 'setsid(); exec @ARGV' sh -c 'echo $$ > "$1/dev.pid"; exec npm run dev' sh "$WORK" > "$WORK/dev-server.log" 2>&1 &
 ```
 
 複数のツリー（作業ツリー、ベース、修正案のコピー）を起動するときは、PID ファイルとログをツリーごとに分け、ポートも明示して分ける。
 
 ```sh
-setsid sh -c 'echo $$ > .dokumi/dev-head.pid; exec npm run dev -- --port 5311 --strictPort' > .dokumi/dev-head.log 2>&1 &
-(cd .dokumi/base && setsid sh -c 'echo $$ > ../dev-base.pid; exec npm run dev -- --port 5312 --strictPort' > ../dev-base.log 2>&1 &)
+setsid sh -c 'echo $$ > "$1/dev-head.pid"; exec npm run dev -- --port 5311 --strictPort' sh "$WORK" > "$WORK/dev-head.log" 2>&1 &
+(cd "$(cat "$WORK/base.path")" && setsid sh -c 'echo $$ > "$1/dev-base.pid"; exec npm run dev -- --port 5312 --strictPort' sh "$WORK" > "$WORK/dev-base.log" 2>&1 &)
 ```
+
+ベースの worktree は作業ツリーの外の一時ディレクトリにある（`references/proving.md` の「ベースと比べる」）。`$WORK`（`.git` の中）に置いた worktree では、Vite がファイルを扱えない。
 
 `--port` と `--strictPort` は Vite の引数。他のサーバーではそのツールの指定方法に合わせる。ポートを固定すると、どのツリーがどのポートかを取り違えない。
 
@@ -65,7 +69,7 @@ setsid sh -c 'echo $$ > .dokumi/dev-head.pid; exec npm run dev -- --port 5311 --
 サーバーが動いているかは、PID ファイルとポート（URL）だけで確かめる。
 
 ```sh
-kill -0 "$(cat .dokumi/dev.pid)" 2>/dev/null && echo "プロセスあり" || echo "プロセスなし"
+kill -0 "$(cat "$WORK/dev.pid")" 2>/dev/null && echo "プロセスあり" || echo "プロセスなし"
 curl -sf -o /dev/null <url> && echo "応答あり" || echo "応答なし"
 ```
 
@@ -73,7 +77,7 @@ curl -sf -o /dev/null <url> && echo "応答あり" || echo "応答なし"
 - **コマンドラインや環境変数を表示する方法は使わない。** `ps` の `e` オプション（`ps eww`、`ps -E` など）、`pgrep -fl` / `pgrep -a`、`/proc/<pid>/environ` や `/proc/<pid>/cmdline` の読み出しがこれに当たる。コマンドラインや環境変数には、アクセストークンや API キーが入っていることがある。出力はエージェントのログや会話に残り、消せない（実例：生存確認に `ps eww` を使い、シェルの環境にあった GitHub のアクセストークンがサブエージェントのログに残った。利用者はトークンを作り直した）。
 - プロセスを名前で探さない。PID が分からなくなったら、そのサーバーは止めずに別のポートで起動し直し、残ったことをレポートの「検証の副作用」に書く。
 
-確認スクリプトを 1 本流す前に、`curl -sf` でサーバーが応答することを確かめる。応答しなければ、ログの末尾（`tail -n 50 .dokumi/dev-server.log`）を読んで理由を確かめてから、上の手順で起動し直す。応答しないまま流すと、すべての項目がサーバーの不在で落ち、製品の不合格と区別できない。
+確認スクリプトを 1 本流す前に、`curl -sf` でサーバーが応答することを確かめる。応答しなければ、ログの末尾（`tail -n 50 "$WORK/dev-server.log"`）を読んで理由を確かめてから、上の手順で起動し直す。応答しないまま流すと、すべての項目がサーバーの不在で落ち、製品の不合格と区別できない。
 
 確認スクリプトのタスクを途中で止めたときは、止めた後にサーバーが応答するかを確かめ直す。止める操作が、同じタスクやプロセスグループにいたサーバーまで止めることがある（実例：止まった確認スクリプトのタスクを止めたら開発サーバーも止まり、その後の確認が、サーバーが落ちていると気づくまで失敗し続けた）。サーバーは確認スクリプトとは別に、上の `setsid` の形で起動しておく。
 
@@ -82,7 +86,7 @@ curl -sf -o /dev/null <url> && echo "応答あり" || echo "応答なし"
 終わったら、PID ファイルの PID を使って、起動したグループだけを止め、止まったことを確かめる。
 
 ```sh
-kill -- -"$(cat .dokumi/dev.pid)" 2>/dev/null; sleep 1
+kill -- -"$(cat "$WORK/dev.pid")" 2>/dev/null; sleep 1
 curl -sf <url> >/dev/null && echo "まだ動いている" || echo stopped
 ```
 
@@ -99,7 +103,8 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
-const { chromium } = createRequire(import.meta.url)('playwright');
+// プロジェクトの直下から解決する（スクリプトは作業場所に置くので、import.meta.url からは探さない）
+const { chromium } = createRequire(join(process.cwd(), 'package.json'))('playwright');
 
 const dist = resolve(process.env.DIST ?? 'dist'); // ベースと比べるときは、ベースの worktree でビルドした出力を渡す
 const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'dokumi-profile-')), {
@@ -119,20 +124,26 @@ await page.goto('chrome://newtab/'); // 新しいタブを置き換える拡張�
 
 ## 3. 操作して証拠を残す
 
-Playwright のスクリプトを `.dokumi/browser-check.mjs` に書いて実行する。手作業の確認ではなくスクリプトにするのは、修正後やベースに対して同じ確認を再実行できるようにするため。
+Playwright のスクリプトを `$WORK/browser-check.mjs` に書き、プロジェクトの直下で実行する（`BASE_URL=<url> node "$WORK/browser-check.mjs"`）。手作業の確認ではなくスクリプトにするのは、修正後やベースに対して同じ確認を再実行できるようにするため。
+
+スクリプトは作業ツリーの外にあるので、Playwright はスクリプトの場所ではなく、プロジェクトの直下（`process.cwd()`）から解決する。スクリプトの場所から探すと、git worktree の中では本体リポジトリの `node_modules` を拾うか、見つからない。
 
 下は形を示す例。URL、ルーティングの方式（パスかハッシュか）、要素の名前はプロジェクトに合わせて書き換える。
 
 ```js
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { join } from 'node:path';
 // require 経由で読む。プロジェクトに Playwright がなく、環境に入っているもの（NODE_PATH）を使う場合、
-// ESM の import では見つからないため。
-const { chromium } = createRequire(import.meta.url)('playwright');
+// ESM の import では見つからないため。プロジェクトの直下から解決する。
+const { chromium } = createRequire(join(process.cwd(), 'package.json'))('playwright');
+// 作業場所（SKILL.md の段階 0）。渡されなければ git から引く
+const WORK = process.env.WORK ?? execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-path', 'dokumi'], { encoding: 'utf8' }).trim();
 
 const BASE = process.env.BASE_URL; // ログから読んだ URL を渡す
 const TAG = process.env.TAG ?? 'head'; // ベースと比べるときは TAG=base
-mkdirSync('.dokumi/shots', { recursive: true });
+mkdirSync(`${WORK}/shots`, { recursive: true });
 const browser = await chromium.launch();
 const problems = [];
 const results = [];
@@ -174,19 +185,19 @@ for (const viewport of [{ name: 'mobile', width: 375, height: 812 }, { name: 'de
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   check(null, '横スクロールが出ない', !overflow);
 
-  await page.screenshot({ path: `.dokumi/shots/search-${TAG}-${viewport.name}.png`, fullPage: true });
+  await page.screenshot({ path: `${WORK}/shots/search-${TAG}-${viewport.name}.png`, fullPage: true });
   await page.close();
 }
 await browser.close();
 // 確認項目が 1 つもない要件。不合格ではないが、他の段階の証拠で埋まらなければ「未確認」としてレポートに載る。
-const required = [...new Set(readFileSync('.dokumi/requirements.md', 'utf8').match(/\bR\d+\b/g) ?? [])];
+const required = [...new Set(readFileSync(`${WORK}/requirements.md`, 'utf8').match(/\bR\d+\b/g) ?? [])];
 const uncovered = required.filter((id) => !results.some((r) => r.req === id));
-writeFileSync(`.dokumi/browser-check.${TAG}.json`, JSON.stringify({ results, problems, uncovered }, null, 2));
+writeFileSync(`${WORK}/browser-check.${TAG}.json`, JSON.stringify({ results, problems, uncovered }, null, 2));
 console.log(JSON.stringify({ results, problems, uncovered }, null, 2));
 process.exit(results.every((r) => r.pass) && problems.length === 0 ? 0 : 1);
 ```
 
-`uncovered` に残った番号は、`.dokumi/checks.md` で「画面」以外の場所を割り当てた要件か、確かめ忘れた要件のどちらか。後者なら確認項目を足す。足せないものは「未確認」に回す。
+`uncovered` に残った番号は、`$WORK/checks.md` で「画面」以外の場所を割り当てた要件か、確かめ忘れた要件のどちらか。後者なら確認項目を足す。足せないものは「未確認」に回す。
 
 ### 読み方と待ち方
 
@@ -240,7 +251,7 @@ process.exit(results.every((r) => r.pass) && problems.length === 0 ? 0 : 1);
 props やデータ次第の状態（0 件、大量、長い文字列）が、アプリの画面からは作れないことがある。次の順で試す。
 
 1. **API の応答を差し替える。** `page.route()` で空配列、大量のデータ、エラー、遅延を返す。データが API から来るなら、これが実際の経路に最も近い。
-2. **検証用のページでコンポーネントを描画する。** 開発サーバーはプロジェクト直下のファイルを配信するので、`.dokumi/review/` に HTML と小さなエントリを置けば、アプリのビルド設定のままコンポーネントを任意の props で描画できる。
+2. **検証用のページでコンポーネントを描画する。** 開発サーバーはプロジェクト直下のファイルを配信するので、作業ツリーの中の一時置き場 `.dokumi/review/` に HTML と小さなエントリを置けば、アプリのビルド設定のままコンポーネントを任意の props で描画できる。`$WORK`（作業ツリーの外）に置いたファイルは配信されない。確かめ終わったら、HTML を `$WORK/review/` に移して `.dokumi/` を消す（`references/proving.md` の「使い終わったら片付ける」）。
 
    ```html
    <!-- .dokumi/review/empty.html → <url>/.dokumi/review/empty.html で開く -->

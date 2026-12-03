@@ -1,7 +1,7 @@
 ---
 name: dokumi
 description: AI エージェントが生成・変更したフロントエンドのコードを、PR を作る前に検証する（毒味）。型・lint・テスト・ビルドの実行、ごまかしの検出、要件との突き合わせ、ミューテーションテスト（mutator）によるテストの質の実測、影響範囲の証明、実ブラウザでの動作確認を行い、PASS / FIX / ESCALATE の判定と、人向け・エージェント向けのレポートを出す。フロントエンドの実装や修正を終えて PR を作る・push する・完了を報告する前には、頼まれていなくても必ずこのスキルを使う。「ベリファイして」「PR 前にチェック」「毒味して」「この変更を検証して」「生成したコードを評価して」「本当に動くか確認して」と言われたときも使う。
-compatibility: Node.js 18 以上と git。段階 4 の実測は Node.js 24 以上 + Vitest 5（満たさない場合は代替手順に切り替える）。段階 6 は Playwright。
+compatibility: Node.js 18 以上と git 2.31 以上。段階 4 の実測は Node.js 24 以上 + Vitest 5（満たさない場合は代替手順に切り替える）。段階 6 は Playwright。
 ---
 
 # dokumi（毒味）
@@ -81,17 +81,17 @@ warning の全部を人に確認させると、確認が形だけになる。人
 | **diff** | ベースブランチとの merge-base から作業ツリーまで。未コミットと未追跡のファイルも含む。 |
 | **完了報告** | 生成エージェントが「やった」と主張している内容。自分が生成者なら、検証前に箇条書きで書き出す。 |
 
-要件と完了報告は `.dokumi/requirements.md` と `.dokumi/claims.md` に書き出す。別エージェントに渡すためと、後で突き合わせるため。
+要件と完了報告は `$WORK/requirements.md` と `$WORK/claims.md` に書き出す（`$WORK` は段階 0 で作る作業場所）。別エージェントに渡すためと、後で突き合わせるため。
 
 要件は 1 項目ずつ番号を振って書き出す（`- R1: 検索欄が空なら検索ボタンを押せない`）。仕様書が要件なら、節や受け入れ条件ごとに 1 項目にし、1 つの節に別々に壊れ得る振る舞いが複数あれば分ける。この番号で、どの要件を何で確かめたかを最後に突き合わせる（段階 8 の「要件ごとの確認」）。PASS が意味するのは「確かめた項目は通った」ことだけなので、確認項目が 1 つもない要件を、番号で機械的に洗い出せるようにしておく。
 
 diff ではなくリポジトリ全体（既存のコード）を対象にするよう頼まれたときは、先に `references/whole-repo.md` を読む。対象の区切り方、スクリプトの引数、時間枠、重大度の読み方が変わる。
 
-要件に「実データで確かめる」条件があるとき（「実データ 51 点で上位が入れ替わる」など）は、そのデータの場所も入力に含める。リポジトリにも会話にもなければ、始める前にユーザーに尋ねる。受け取ったデータは `.dokumi/` の下か検証対象の外に置き、コミットしない。手に入らなければ、その条件は「未確認」として残す。
+要件に「実データで確かめる」条件があるとき（「実データ 51 点で上位が入れ替わる」など）は、そのデータの場所も入力に含める。リポジトリにも会話にもなければ、始める前にユーザーに尋ねる。受け取ったデータは作業場所（`$WORK`）か検証対象の外に置き、コミットしない。手に入らなければ、その条件は「未確認」として残す。
 
 要件や完了報告が作業ツリーにファイルとして置かれている場合（未追跡の `REQUIREMENTS.md` など）、それは検証の入力であって変更の一部ではない。「要件にない変更」には数えず、PR に混ざらないよう note で知らせる。
 
-`.dokumi/` は作業用ディレクトリ。検証の作業ファイルで PR の差分を変えないよう、`.gitignore` ではなくリポジトリのローカル除外設定に入れる（下の段階 0）。
+検証の作業ファイルは、作業ツリーの外の作業場所（`$WORK`。下の段階 0）に置く。作業ツリーに置くと、プロジェクトのテストや lint が拾い、普段の `npm test` や CI まで落ちる（実例：作業ファイルの再現テストを Vitest が拾い、利用者がプロジェクトの `vite.config.ts` に除外を足して PR に含めることになった）。検証の都合で、検証対象のプロジェクトの設定を変えさせない。
 
 ## 流れ
 
@@ -121,38 +121,55 @@ git rev-parse --show-toplevel && { git diff --quiet HEAD -- . ; test $? -le 1; }
 
 終了コードが 0 でなければ、`git` は使えない。その時点で判定を ESCALATE にして止める。
 
-- **代わりの手段で進めない。** `.git` の中身（`objects`、`index`）や前の回の作業ファイル（`.dokumi/snapshot.index` など）を直接読んで差分を作らない。`git init` で作り直す、`.git` を消す・書き換える、別の git の実装を使う、もしない。たまたま差分を出せても、実際の利用では頼れず、何を検証したのかが分からなくなる。
+- **代わりの手段で進めない。** `.git` の中身（`objects`、`index`）や前の回の作業ファイル（`snapshot.index` など）を直接読んで差分を作らない。`git init` で作り直す、`.git` を消す・書き換える、別の git の実装を使う、もしない。たまたま差分を出せても、実際の利用では頼れず、何を検証したのかが分からなくなる。
 - **ほかの段階も進めない。** 差分が取れないので、型・テスト・ビルドが通っても、今回の変更を確かめたことにならない。
-- `mkdir -p .dokumi` で作業ディレクトリだけ作り、`.dokumi/report.md` と `.dokumi/report.json` を書く（書けなければ最終メッセージに載せる）。次を入れる。
+- `git` から作業場所を決められないので、`mktemp -d "${TMPDIR:-/tmp}/dokumi.XXXXXX"` で作業ツリーの外に一時ディレクトリを作り、そこに `report.md` と `report.json` を書く。作ったパスを最終メッセージに書く（書けなければ全文を最終メッセージに載せる）。次を入れる。
   - 理由：失敗したコマンドと、そのエラー出力（例：`git rev-parse --show-toplevel` → `fatal: not a git repository: ...`、`Operation not permitted`）。
   - できなかった段階：段階 1〜8 の全部を「未実施」とし、理由を「`git` が使えない」と書く（`report.json` では `stages[].status` を `skipped`）。
   - 決めてほしいこと：`git` が使える環境で検証し直すか。`git` を直す方法が分かっていれば添える（自分では直さない）。
 
-`git` が使えれば、続けて作業ディレクトリを用意する。
+`git` が使えれば、続けて作業場所を用意する。
 
 ```sh
-mkdir -p .dokumi
-# 作業ファイルをローカルでだけ無視する（コミットされないので PR の差分に影響しない）
+# 作業場所：作業ツリーの外（.git の中）。worktree ごとに分かれ、テストランナーや lint の探索対象に入らない
+WORK=$(git rev-parse --path-format=absolute --git-path dokumi); mkdir -p "$WORK"; echo "$WORK"
+# 作業ツリーの中に置くもの（一時置き場の .dokumi/ と、mutator が作る .mutator/）を、ローカルでだけ無視する
 exclude=$(git rev-parse --git-path info/exclude); mkdir -p "$(dirname "$exclude")"
 for d in .dokumi/ .mutator/; do grep -qxF "$d" "$exclude" 2>/dev/null || echo "$d" >> "$exclude"; done
+# 段階 8 の後片付けで、自分が作った .mutator/ だけを消すための印
+rm -f "$WORK/mutator-existed"; test -e .mutator && touch "$WORK/mutator-existed"
 
-node $SKILL/scripts/detect-project.mjs > .dokumi/project.json
-git diff <mergeBase> -- . ':!.dokumi' > .dokumi/before.patch   # 最後に、検証対象を変えていないことの確認に使う
+node $SKILL/scripts/detect-project.mjs > "$WORK/project.json"
+git diff <mergeBase> -- . ':!.dokumi' > "$WORK/before.patch"   # 最後に、検証対象を変えていないことの確認に使う
+```
+
+以下、`$WORK` はこの作業場所の絶対パスを指す（`detect-project.mjs` の出力の `workDir` も同じ）。コマンドを実行するシェルが毎回新しくなる環境では、表示されたパスをそのまま書くか、コマンドの先頭で同じ `WORK=...` の行を実行する。
+
+次の 3 つは `$WORK` に置かない。
+
+- **作業ツリーの中の一時置き場（`.dokumi/`）**：プロジェクトの設定（Vite の設定、エイリアス、tsconfig、依存の解決）のまま動かす必要があるファイルだけを置く。再現テストとその設定、そのテストが読むソースのコピー、開発サーバーで開く検証用のページがこれに当たる（`references/proving.md`、`references/browser-check.md`）。Vite と Vitest は `.git` の中のファイルを扱えないので、`$WORK` には置けない。実行の直前に置き、実行が終わったら証拠になるファイル（テスト、設定、ログ）を `$WORK/review/` に移して、`.dokumi/` を消す。消したことは段階 8 で確かめる。
+- **ベースやコピーの worktree**：プロジェクトのテストや開発サーバーを動かすので、同じ理由で `.git` の中に置けない。`mktemp -d "${TMPDIR:-/tmp}/dokumi-base.XXXXXX"` のように作業ツリーの外の一時ディレクトリに作り、パスを `$WORK/base.path` などに書いておく（`references/proving.md` の「ベースと比べる」）。
+- **`.mutator/`**：mutator が対象のプロジェクトの直下に作る。0.4.0 には、キャッシュの置き場所を変える指定がない（変えられるのはレポートの出力先の `--report-dir` だけ）。ローカルの除外設定に入れておき、段階 8 で自分が作ったものなら消す。
+
+段階 0 の時点で作業ツリーに `.dokumi/` があれば、前の回の消し忘れか、作業場所を移す前の版の残り。検証の入力には使わない（前の回の `pass.tree` やレポートも `$WORK` のものだけを読む）。どちらも dokumi 自身の作業ファイルで、検証対象ではないので、消さずに `$WORK` へ移して作業ツリーから外す。移したことをレポートの「検証の副作用」に書く。
+
+```sh
+test -e .dokumi && mkdir -p "$WORK/previous-in-tree" && mv .dokumi "$WORK/previous-in-tree/$(date +%Y%m%d%H%M%S)"
 ```
 
 依存が入っていなければ（`node_modules` がない）、先にプロジェクトのロックファイルどおりに入れる（`npm ci` など）。`package.json` やロックファイルが変わる入れ方はしない。
 
-`git rev-parse --git-path info/exclude` は、git worktree の中では本体リポジトリの `.git/info/exclude` を指す（除外設定は worktree 間で共有される）。書き込むのは作業ディレクトリの 2 行だけで、コミットにも他の worktree の差分にも影響しないので、そのまま実行してよい。
+`git rev-parse --git-path info/exclude` は、git worktree の中では本体リポジトリの `.git/info/exclude` を指す（除外設定は worktree 間で共有される）。書き込むのは `.dokumi/` と `.mutator/` の 2 行だけで、コミットにも他の worktree の差分にも影響しないので、そのまま実行してよい。
 
 出力から、使うコマンド（`commands`）、ベース（`base.mergeBase`）、mutator が使えるか（`mutator.eligible`）、UI に触る diff か（`diff.touchesUi`）を読む。`engines.satisfied` が false なら、実行中の Node がプロジェクトの指定と違う。合わせられるなら合わせ、合わせられなければレポートの「検証の副作用」に書く。モノレポなら `--root` で対象パッケージを指定する。ベースが特定できなければ `--base <ref>` を渡す。
 
 `commands` が `null` の項目は、その検査がプロジェクトに存在しないということ。勝手に検査を追加せず、レポートに「未設定のため未実施」と書く。
 
-`interference` の `testFilesUnderSkills` か `testFilesUnderWork` にファイルがあれば、スキルの試験用ファイル（`evals/`）や前の回の作業ファイル（`.dokumi/review/` の再現テスト）が、プロジェクトのテストや lint に混ざり得る。段階 1 の「作業ファイルが検査に混ざったとき」のとおりに扱う。`testFilesUnderSkills` に `dokumi/evals/` があるときは、動作に不要なので消してよいことを、レポートの「検証の副作用」でユーザーに伝える（自分では消さない）。
+`interference` の `testFilesUnderSkills` にファイルがあれば、スキルの試験用ファイル（`evals/`）が、プロジェクトのテストや lint に混ざり得る。段階 1 の「作業ファイルが検査に混ざったとき」のとおりに扱う。`testFilesUnderWork` は、作業ツリーの中の一時置き場（`.dokumi/`）に残っていた再現テスト。上の手順で `$WORK` に移したので、段階 1 には混ざらない。移したことを「検証の副作用」に書く。`testFilesUnderSkills` に `dokumi/evals/` があるときは、動作に不要なので消してよいことを、レポートの「検証の副作用」でユーザーに伝える（自分では消さない）。
 
 ### 1. 機械ゲート
 
-`commands` の `typecheck`、`lint`、`test`、`build` を順に実行する。出力は `.dokumi/gate-<名前>.log` に保存する。
+`commands` の `typecheck`、`lint`、`test`、`build` を順に実行する。出力は `$WORK/gate-<名前>.log` に保存する。
 
 `coverage.thresholdsConfigured` が true なら、`coverage.command` も実行する（`test` と同じコマンドでカバレッジまで測るプロジェクトなら 1 回でよい）。しきい値は、カバレッジを測る実行でしか検査されないことが多い。普段の `npm test` が通っていても、それだけでは基準を満たした証拠にならない。
 
@@ -161,12 +178,12 @@ git diff <mergeBase> -- . ':!.dokumi' > .dokumi/before.patch   # 最後に、検
 - テストが 1 件も実行されていない（0 tests）のは成功ではない。blocker として扱う。
 - カバレッジのしきい値を割ったら blocker。どの指標（行、分岐、関数）がいくつ足りないかと、今回の変更で下がったのか元から割っていたのか（ベースの worktree で同じコマンドを実行して比べる）を記録する。元から割っていたなら warning。
 - しきい値は設定されているのに実行手段がない（`coverage.command` が null）ときは、依存を足さず、「カバレッジのしきい値は未検査」と報告する。
-- **作業ファイルが検査に混ざったとき。** 失敗したファイルがすべて `.dokumi/` か `.claude/skills/` の中なら、変更の問題ではない。blocker にせず、そのパスを対象から外して同じ検査をやり直し、その結果で判定する。Vitest は `--exclude '.dokumi/**' --exclude '.claude/**'`、ESLint は `--ignore-pattern`、対象を引数で取る lint（Biome など）は検査するパスを明示する。プロジェクトの設定ファイルは変えない。外して実行したことと、設定で除外する提案を、レポートの「検証の副作用」に書く。
+- **作業ファイルが検査に混ざったとき。** 作業ファイルは作業ツリーの外の `$WORK` に置くので、普段は混ざらない。混ざり得るのは、作業ツリーの中の一時置き場（`.dokumi/`）の残り、mutator の `.mutator/`、スキルの試験ケース（`.claude/skills/`）だけ。段階 1 を流す前に、自分が置いた `.dokumi/` を消してあることを確かめる。それでも失敗したファイルがすべて `.dokumi/`、`.mutator/`、`.claude/skills/` の中なら、変更の問題ではない。blocker にせず、そのパスを対象から外して同じ検査をやり直し、その結果で判定する。Vitest は `--exclude '.dokumi/**' --exclude '.mutator/**' --exclude '.claude/**'`、ESLint は `--ignore-pattern`、対象を引数で取る lint（Biome など）は検査するパスを明示する。プロジェクトの設定ファイルは変えない。外して実行したことをレポートの「検証の副作用」に書く。`.dokumi/` の残りなら消してよいこと、`.claude/skills/` のものなら設定で除外する提案も添える。
 
 ### 2. ごまかし検出
 
 ```sh
-node $SKILL/scripts/scan-diff.mjs --base <mergeBase> > .dokumi/scan.json
+node $SKILL/scripts/scan-diff.mjs --base <mergeBase> > "$WORK/scan.json"
 ```
 
 追加行だけを対象に、`.only` / `.skip`、`@ts-ignore`、`any`、lint の無効化、握りつぶした例外、スタブ、デバッグ出力、スナップショットの更新、検査設定の変更、依存の追加、テストの削減を検出する。
@@ -185,7 +202,7 @@ node $SKILL/scripts/scan-diff.mjs --base <mergeBase> > .dokumi/scan.json
 
 別エージェントに任せる。依頼文は `references/reviewer-briefs.md` の「要件適合」をそのまま使い、要件、diff、完了報告だけを渡す。生成時の会話や自分の解釈は渡さない。
 
-サブエージェントを起動できない環境では、自分で行う。その場合は `.dokumi/requirements.md` と diff だけを読み直して判定し、レポートに「独立レビューなし」と明記する。
+サブエージェントを起動できない環境では、自分で行う。その場合は `$WORK/requirements.md` と diff だけを読み直して判定し、レポートに「独立レビューなし」と明記する。
 
 ほかの段階で blocker を示せた後でも、この段階は省かない。blocker が出たことは、要件に反する別の箇所がないことを意味しない。何かの理由で省いたときは、省いた理由をレポートの「未証明・未確認」と `report.json` の `stages`（`status: skipped`）に書く。
 
@@ -209,13 +226,13 @@ node $SKILL/scripts/scan-diff.mjs --base <mergeBase> > .dokumi/scan.json
 ```sh
 # 1 回目：変更行だけを測る。判定の土台はこの結果
 npx mutator --since <mergeBase> --time-budget 300 --reporter agent \
-  > .dokumi/mutants.json 2> .dokumi/mutants.log
-node $SKILL/scripts/triage-mutants.mjs .dokumi/mutants.json --base <mergeBase> --mode <mode> > .dokumi/mutants-triage.json
+  > "$WORK/mutants.json" 2> "$WORK/mutants.log"
+node $SKILL/scripts/triage-mutants.mjs "$WORK/mutants.json" --base <mergeBase> --mode <mode> > "$WORK/mutants-triage.json"
 
 # 2 回目：範囲を広げる。1 回目に Pending が残らなかったときだけ
 npx mutator --since <mergeBase> --include-test-changes --kill-matrix --time-budget 300 --reporter agent \
-  > .dokumi/mutants-wide.json 2> .dokumi/mutants-wide.log
-node $SKILL/scripts/triage-mutants.mjs .dokumi/mutants-wide.json --base <mergeBase> --mode <mode> > .dokumi/mutants-wide-triage.json
+  > "$WORK/mutants-wide.json" 2> "$WORK/mutants-wide.log"
+node $SKILL/scripts/triage-mutants.mjs "$WORK/mutants-wide.json" --base <mergeBase> --mode <mode> > "$WORK/mutants-wide-triage.json"
 ```
 
 2 回に分けるのは、広げた範囲が時間枠に収まらないことがあるため。変更したテストが画面全体を描画していると、対象は既存コードのほぼ全部に広がる（実例：変更行 48 件に対して 1386 件。5 分で 8 割が未実行のまま打ち切られ、変更行の一部も測られなかった）。先に変更行を測っておけば、2 回目が打ち切られても判定の土台は残る。2 回目からは、1 回目では出ない種類の指摘（何も検出しない新規テスト、既存の検出力の低下、今回書き換えていない行の穴）だけを足す。2 回目に `Pending` が残ったら、それらは「未判定」としてレポートに書き、時間枠を延ばして粘らない（`references/mutation.md` の「実行」）。
@@ -265,7 +282,7 @@ diff の外で壊れるものを探す。呼び出し元の列挙は目的では
 
 `diff.touchesUi` が true のときだけ実行する。false なら「UI への変更なし」として飛ばす。Playwright が使えるかは `playwrightAvailable` で見る（`project` か `environment` なら使える。`playwrightInstalled` はプロジェクトの依存にあるかどうかだけを示す）。
 
-`references/browser-check.md` に従い、開発サーバーを起動して、変更した画面を Playwright で実際に操作する。要件の各項目を画面上で確かめ、コンソールエラー、失敗したリクエスト、モバイル幅とデスクトップ幅のスクリーンショットを証拠として `.dokumi/shots/` に残す。開発サーバーのないプロジェクト（ブラウザ拡張機能など）の開き方も同じファイルにある。
+`references/browser-check.md` に従い、開発サーバーを起動して、変更した画面を Playwright で実際に操作する。要件の各項目を画面上で確かめ、コンソールエラー、失敗したリクエスト、モバイル幅とデスクトップ幅のスクリーンショットを証拠として `$WORK/shots/` に残す。開発サーバーのないプロジェクト（ブラウザ拡張機能など）の開き方も同じファイルにある。
 
 サーバーが動いているかは、PID ファイルの PID への `kill -0` と、`curl -sf <url>` だけで確かめる（同ファイルの「サーバーの状態を確かめる」）。`ps eww` のように環境変数を表示するもの、`pgrep -fl` / `pgrep -a` のようにコマンドラインを表示するものは使わない。秘密の値がログに残る。サブエージェントにサーバーを扱わせるときは、この禁止事項を依頼文に入れる（`references/reviewer-briefs.md` の「サーバーの起動や確認を任せるとき」）。
 
@@ -287,7 +304,7 @@ axe による自動のアクセシビリティ検査もここで実行する。�
 
 ### 8. 判定とレポート
 
-`references/report-format.md` の形式で `.dokumi/report.md`（人向け）と `.dokumi/report.json`（エージェント向け）を書く。同ファイルは最後まで読む。`report.json` の項目は後半の節にあり、`findings` の 1 件ずつに `severity`、`file`、`line`、`fix` が要る（warning だけの PASS でも同じ）。
+`references/report-format.md` の形式で `$WORK/report.md`（人向け）と `$WORK/report.json`（エージェント向け）を書く。同ファイルは最後まで読む。`report.json` の項目は後半の節にあり、`findings` の 1 件ずつに `severity`、`file`、`line`、`fix` が要る（warning だけの PASS でも同じ）。
 
 判定の前に、要件の番号ごとに、何を実行して確かめたかを表にする（レポートの「要件ごとの確認」）。実行した証拠を挙げられない要件は「未確認」とし、選ばずに全部を「未証明・未確認」に載せる。未確認の要件が要件の中心にかかわるなら、下の規則どおり ESCALATE にする。
 
@@ -315,7 +332,7 @@ axe による自動のアクセシビリティ検査もここで実行する。�
 
 段階 3 を毎回やり直すのは、直したばかりのコードが、直した意図どおりに読めてしまうため（原則 3）。機械ゲートと実ブラウザが通った後でも、独立レビューは修正の中の食い違いを見つける。依頼文は `references/reviewer-briefs.md` の「修正の再検証」。修正の差分は、前の回の終わりに記録した状態と比べて取る（`references/proving.md` の「回をまたいで差分を取る」）。
 
-修正の中で要件や仕様書の文を足した・書き換えたなら、その文は次から要件になる。`.dokumi/requirements.md` に番号を振って足し、独立レビューに 1 文ずつ確かめさせる。書いた本人には、その文がどこまでの範囲を約束しているかが見えにくい（「失敗はダイアログで知らせる」と 1 文足すと、失敗し得る操作のすべてがその対象になる）。
+修正の中で要件や仕様書の文を足した・書き換えたなら、その文は次から要件になる。`$WORK/requirements.md` に番号を振って足し、独立レビューに 1 文ずつ確かめさせる。書いた本人には、その文がどこまでの範囲を約束しているかが見えにくい（「失敗はダイアログで知らせる」と 1 文足すと、失敗し得る操作のすべてがその対象になる）。
 
 回数の上限は、人の判断を挟まずに修正を繰り返す回数に掛かる。ESCALATE に人が答えた後の検証や、ユーザーが改めて頼んだ検証は、1 回目から数え直す。
 
@@ -325,7 +342,17 @@ FIX を出す前に、`fix` に書く直し方をコピーの上で試し、そ�
 
 blocker を消すためにテストを消す、skip する、検査設定を緩める、`mutator accept` を自分で実行する、のはいずれも修正ではない。段階 2 が次の回でそれを検出する。
 
-最後に、検証対象を変えていないこと（`.dokumi/before.patch` との一致）と、起動したサーバーや worktree を片付けたことを確かめる。サーバーは PID ファイルの PID で止め、`curl -sf` が失敗することで止まったと確かめる（`references/browser-check.md` の「サーバーを止める」）。プロセスの一覧から探して止めない。次の回に修正の差分を取れるよう、検証した状態も記録する（`references/proving.md` の「回をまたいで差分を取る」）。PASS なら、その状態を `.dokumi/pass.tree` にも記録する（同じ文書の「PASS の状態を記録し、PR の直前に比べる」）。
+最後に、検証対象を変えていないこと（`$WORK/before.patch` との一致）と、起動したサーバーや worktree を片付けたことを確かめる。作業ツリーに残したものがないことも確かめる。
+
+```sh
+test ! -e .dokumi && echo "一時置き場なし"                          # 残っていれば、証拠を $WORK/review/ に移してから消す
+test -e "$WORK/mutator-existed" || rm -rf .mutator                    # 自分が作った .mutator/ だけを消す
+git worktree list                                                     # ベースやコピーの worktree が残っていない
+```
+
+`.mutator/` を消すと mutator のキャッシュもなくなる。次の回の `--only <key>` はキャッシュなしでも動くが、テストの初回実行（baseline）からやり直すぶん時間がかかる。
+
+サーバーは PID ファイルの PID で止め、`curl -sf` が失敗することで止まったと確かめる（`references/browser-check.md` の「サーバーを止める」）。プロセスの一覧から探して止めない。次の回に修正の差分を取れるよう、検証した状態も記録する（`references/proving.md` の「回をまたいで差分を取る」）。PASS なら、その状態を `$WORK/pass.tree` にも記録する（同じ文書の「PASS の状態を記録し、PR の直前に比べる」）。
 
 レポートのファイルを書けない環境（ファイル書き込みが制限されたサブエージェントなど）では、`report.md` と `report.json` の全文を最終メッセージに載せる。
 
@@ -333,10 +360,10 @@ blocker を消すためにテストを消す、skip する、検査設定を緩�
 
 PASS が保証するのは、検証した状態だけ。PASS を出した後に、文言を直す、定数を合わせる、初期値を変える、といった「小さな仕上げ」が入ると、その行はどの段階も通らないまま PR に入る。それでも PR 本文には「dokumi: PASS」と書かれ、変更全体が確かめられたように読める（実例：PASS の後に表示する文言を変え、テストの定数を古い文言のまま残したため、「表示されない」ことを確かめるテストが、何を描画しても通るようになった）。
 
-PR を作る・push する直前に、記録した `.dokumi/pass.tree` と PR に入る状態を比べる（`references/proving.md` の「PASS の状態を記録し、PR の直前に比べる」）。自分が PASS を出した直後でも、ユーザーや別のエージェントが「PASS が出たので PR を」と頼んできたときでも行う。`.dokumi/pass.tree` がなければ、PASS の状態を確かめようがないので、PASS は出ていないものとして最初から検証する。
+PR を作る・push する直前に、記録した `$WORK/pass.tree` と PR に入る状態を比べる（`references/proving.md` の「PASS の状態を記録し、PR の直前に比べる」）。自分が PASS を出した直後でも、ユーザーや別のエージェントが「PASS が出たので PR を」と頼んできたときでも行う。`$WORK/pass.tree` がなければ、PASS の状態を確かめようがないので、PASS は出ていないものとして最初から検証する。
 
 - **差分がない**：そのまま PR を作る。PR 用の節の「検証した状態」に「一致」と書く。
-- **差分がある**：その差分（`.dokumi/post-pass.patch`）を対象に、次をやり直す。
+- **差分がある**：その差分（`$WORK/post-pass.patch`）を対象に、次をやり直す。
 
 | やり直す段階 | 対象 |
 |---|---|
@@ -345,7 +372,7 @@ PR を作る・push する直前に、記録した `.dokumi/pass.tree` と PR �
 | 4 | 差分がテストを変えたとき。変えたアサーションが、変える前に検出できた壊れ方を今も検出するかを、コピーの上で実装を壊して確かめる（検出しなくなったら、段階 4 の「変更していないコードの検出力が落ちた」で blocker） |
 | 6 | 差分が UI に触るとき。変わった画面・要素の確認項目だけ |
 
-通れば PASS のまま、記録を `.dokumi/pass.tree` に取り直し、PR 用の節に「PASS 後の差分 N ファイルを再検証した」と書く。blocker が出たら FIX を出す。
+通れば PASS のまま、記録を `$WORK/pass.tree` に取り直し、PR 用の節に「PASS 後の差分 N ファイルを再検証した」と書く。blocker が出たら FIX を出す。
 
 PASS 後の確認は、修正の回数（2 回）に数えない。修正のために上限を使い切って、仕上げの確認ができなくなるのを避けるため。ここで blocker が出て FIX になったら、そこからの修正と再検証を、通常の FIX と同じく 1 回目から数える。`report.json` の `round` は通しで増やす。
 

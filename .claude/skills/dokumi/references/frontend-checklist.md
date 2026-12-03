@@ -39,7 +39,7 @@ AI が書いた UI は、データが揃った正常系だけが作り込まれ�
 AI は新しい CSS や Web API を、対応状況を確かめずに使うことがある。Chromium の Playwright だけで確かめると、ほかのブラウザで壊れても気づかない。
 
 1. **今回の追加行で使い始めた機能を挙げる。** CSS のプロパティ、値、セレクタ、at-rule（`anchor-name`、`:has()`、`@starting-style` など）、Web API（`Popover`、`View Transitions` など）、HTML の属性。既存のコードで既に使っている機能は対象外。
-2. **Baseline の状況を調べる。** [web-features](https://github.com/web-platform-dx/web-features) のデータを、axe と同じくプロジェクトの外に取得して読む（`npm install --prefix .dokumi/tools web-features`。`package.json` は変わらない）。`features[<id>].status.baseline` が `"high"` なら Widely available、`"low"` なら Newly available、`false` なら Baseline に入っていない。機能と id の対応は、各機能の `compat_features`（`css.properties.anchor-name` の形の文字列の配列）に、使った機能が含まれるものを探して引く。取得できなければ MDN の互換性表を読み、出どころをレポートに書く。
+2. **Baseline の状況を調べる。** [web-features](https://github.com/web-platform-dx/web-features) のデータを、axe と同じくプロジェクトの外に取得して読む（`npm install --prefix "$WORK/tools" web-features`。`package.json` は変わらない）。`features[<id>].status.baseline` が `"high"` なら Widely available、`"low"` なら Newly available、`false` なら Baseline に入っていない。機能と id の対応は、各機能の `compat_features`（`css.properties.anchor-name` の形の文字列の配列）に、使った機能が含まれるものを探して引く。取得できなければ MDN の互換性表を読み、出どころをレポートに書く。
 3. **Widely available でない機能には、代替手段があるか確かめる。** `@supports`、機能の有無の判定（`'popover' in HTMLElement.prototype` など）、ポリフィル。代替手段があれば「確認済み」に載せる。
 4. **代替手段がなければ、プロジェクトが対応するブラウザを確かめる。** `package.json` の `browserslist`、`.browserslistrc`、README や設定に書かれた対応ブラウザ。
    - 決まっていて、その機能が使えないブラウザが含まれる → 段階 6 で、そのブラウザのエンジンで同じ確認項目を走らせる（`references/browser-check.md` の「確かめる項目」）。要件の操作が壊れるのを再現できたら blocker。再現しなければ（使えなくても見た目が少し変わるだけ、など）warning。
