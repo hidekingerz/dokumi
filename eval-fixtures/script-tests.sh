@@ -349,6 +349,25 @@ else
   echo "skip ajimi browser / runner: Playwright か Chromium がない"
 fi
 
+# ajimi browser: start --attach で開いた Chrome に後からつなぐ形（ws:// の接続先）。本物の Chrome と利用者の許可は要らない形で、
+# 接続先のポートを TCP のサーバーで代わりに開き、Chrome が書く DevToolsActivePort をこちらで書いて確かめる
+AT=$(mktemp -d); AP=$(mktemp -d "${TMPDIR:-/tmp}/ajimi-profile-XXXXXX")
+node -e 'const s=require("net").createServer(c=>c.destroy());s.listen(0,"127.0.0.1",()=>{require("fs").writeFileSync(process.argv[1],String(s.address().port))})' "$AT/port" &
+SRV=$!
+for _ in $(seq 50); do [ -s "$AT/port" ] && break; sleep 0.1; done
+APORT=$(cat "$AT/port")
+node -e 'require("fs").writeFileSync(process.argv[1]+"/browser.json",JSON.stringify({pid:Number(process.argv[2]),cdpUrl:null,profileDir:process.argv[3],headless:false,mode:"attach",browser:null}))' "$AT" "$SRV" "$AP"
+ok "ajimi browser attach: connect の前の status は、まだ connect していないと返す（終了コード 1）" "$(node "$AJ/browser.mjs" status --work "$AT" | grep -c 'まだ connect していない') $(node "$AJ/browser.mjs" status --work "$AT" >/dev/null 2>&1; echo $?)" "1 1"
+ok "ajimi browser attach: 許可の前（DevToolsActivePort がない）の connect は終了コード 1" "$(node "$AJ/browser.mjs" connect --work "$AT" >/dev/null 2>&1; echo $?)" 1
+printf '%s\n/devtools/browser/ajimi-test\n' "$APORT" > "$AP/DevToolsActivePort"
+ok "ajimi browser attach: connect は DevToolsActivePort から ws:// の接続先を browser.json に書く" "$(node "$AJ/browser.mjs" connect --work "$AT" >/dev/null 2>&1; echo $?) $(node -e 'console.log(require(process.argv[1]+"/browser.json").cdpUrl)' "$AT")" "0 ws://127.0.0.1:$APORT/devtools/browser/ajimi-test"
+ok "ajimi browser attach: ws:// の接続先は、ポートに TCP でつながれば応答ありとする（/json/version に頼らない）" "$(node "$AJ/browser.mjs" status --work "$AT" >/dev/null 2>&1; echo $?) $(node "$AJ/browser.mjs" status --work "$AT" | grep -c '"responding": true')" "0 1"
+ok "ajimi browser attach: pages は、許可を求めないよう読まずに終了コード 1" "$(node "$AJ/browser.mjs" pages --work "$AT" >/dev/null 2>&1; echo $?)" 1
+kill "$SRV" 2>/dev/null; wait "$SRV" 2>/dev/null
+ok "ajimi browser attach: 接続先が閉じたら応答なし（終了コード 1）" "$(node "$AJ/browser.mjs" status --work "$AT" >/dev/null 2>&1; echo $?)" 1
+ok "ajimi browser attach: stop で使い捨てのプロファイルを消し、browser.json を消す" "$(node "$AJ/browser.mjs" stop --work "$AT" | grep -c '"profileRemoved": true') $(test -e "$AP" && echo left) $(test -e "$AT/browser.json" && echo json)" "1  "
+rm -rf "$AT"
+
 # setup-ajimi-case.sh: 作成先を確かめてから土台を作る。本物の dokumi のリポジトリでは試さず、写しで試す。
 S=$(mktemp -d); mkdir -p "$S/files"; echo spec > "$S/files/SPEC.md"
 R="$S/repo"; mkdir -p "$R/eval-fixtures/ajimi-app"; cp "$FX/setup-ajimi-case.sh" "$R/eval-fixtures/"; cp "$FX/ajimi-app/server.mjs" "$FX/ajimi-app/package.json" "$R/eval-fixtures/ajimi-app/"
