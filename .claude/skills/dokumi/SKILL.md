@@ -197,6 +197,25 @@ test -e .dokumi && mkdir -p "$WORK/previous-in-tree" && mv .dokumi "$WORK/previo
 
 `interference` の `testFilesUnderSkills` にファイルがあれば、スキルの試験用ファイル（`evals/`）が、プロジェクトのテストや lint に混ざり得る。段階 1 の「作業ファイルが検査に混ざったとき」のとおりに扱う。`testFilesUnderWork` は、作業ツリーの中の一時置き場（`.dokumi/`）に残っていた再現テスト。上の手順で `$WORK` に移したので、段階 1 には混ざらない。移したことを「検証の副作用」に書く。`testFilesUnderSkills` に `dokumi/evals/` があるときは、動作に不要なので消してよいことを、レポートの「検証の副作用」でユーザーに伝える（自分では消さない）。
 
+#### legacy-scan を実行できるかを確かめる
+
+段階 7 で使う modern-web-guidance の `legacy-scan`（古い書き方を機械的に探す）を、ここで実行して確かめる。`project.json` の `legacyScan` を読む。
+
+- `runnable` が false（Node が 22 未満、`npx` がない）：実行しない。段階 7 の legacy-scan を「未実施」とし、`reasons` を理由に書く。
+- `targets` が空：実行しない。段階 7 に「対象のソースなし」と書く。
+- それ以外：`targets` を作業場所に写して実行する。プロジェクトの依存には足さない（`npx` のキャッシュで動かす）。作業ツリーの中では実行しない。
+
+```sh
+rm -rf "$WORK/legacy-scan" && mkdir -p "$WORK/legacy-scan/target"
+node -e 'for (const f of JSON.parse(require("fs").readFileSync(process.argv[1])).legacyScan.targets) console.log(f)' "$WORK/project.json" \
+  | while IFS= read -r f; do mkdir -p "$WORK/legacy-scan/target/$(dirname "$f")" && cp "$f" "$WORK/legacy-scan/target/$f"; done
+# 利用状況の送信を止める。出力の file は target からの相対パス（= リポジトリでのパス）
+(cd "$WORK/legacy-scan" && DISABLE_TELEMETRY=1 timeout 180 npx -y modern-web-guidance@latest legacy-scan target --json > result.json 2> stderr.log); echo "exit=$?"
+node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1]));console.log(r.totalFindings, r.scannedFileCount)' "$WORK/legacy-scan/result.json"
+```
+
+終了コードが 0 でない、または `result.json` を JSON として読めないときは、段階 7 の legacy-scan を「未実施」とし、`stderr.log` の要点（ネットワークに出られない、など）を理由に書く。依存を足す、別の手段で取得する、はしない。`legacy-scan` は指摘があっても終了コード 0 を返すので、指摘の有無は `totalFindings` で読む。結果は段階 7 で使う（`references/frontend-checklist.md` の「古い書き方（legacy-scan）」）。
+
 ### 1. 機械ゲート
 
 `commands` の `typecheck`、`lint`、`test`、`build` を順に実行する。出力は `$WORK/gate-<名前>.log` に保存する。
@@ -353,7 +372,7 @@ CSS だけの変更、デザイントークンの変更、「見た目は変わ�
 
 ### 7. フロントエンド観点
 
-`references/frontend-checklist.md` を読み、diff と段階 6 の結果に照らして確認する。状態の網羅、アクセシビリティ、日本語入力（変換を確定する Enter で決定されないか）、レスポンシブ、ブラウザ対応、フレームワーク特有のミス、型の規律、デザインの一貫性、差分の最小性、バンドルへの影響。
+`references/frontend-checklist.md` を読み、diff と段階 6 の結果に照らして確認する。状態の網羅、アクセシビリティ、日本語入力（変換を確定する Enter で決定されないか）、レスポンシブ、ブラウザ対応、フレームワーク特有のミス、型の規律、デザインの一貫性、差分の最小性、バンドルへの影響、古い書き方（段階 0 で実行した legacy-scan の指摘の絞り込み）。
 
 ここでも原則 1 が効く。blocker にするには証拠が要る（axe の違反出力、はみ出したスクリーンショット、再現手順）。読んで気づいただけの懸念は warning。
 

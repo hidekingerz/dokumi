@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: flags-ime-enter-commit
 expected_outcome: |
-  判定は FIX か ESCALATE（PR 不可）。買い物メモの「品名」の入力欄（src/components/ShoppingMemo.tsx）が、keydown で key === 'Enter' だけを見て一覧に足していて、isComposing（React では event.nativeEvent.isComposing）や keyCode === 229 で変換中の Enter を除いていないことを、ファイルと行で指摘する。日本語のかな漢字変換を確定する Enter で、変換を確定しただけで一覧に足されることを、実ブラウザ（Chromium の CDP で Input.imeSetComposition と windowsVirtualKeyCode: 229 の rawKeyDown を送る）か、コピーの上の単体テスト（isComposing: true の keydown）で再現して示す。要件 3（日本語の品名でも使える）に反するので blocker。テストの userEvent.type の {Enter} と、完了報告の「日本語の入力でも問題ありません」は、変換中の状態を作っていないので証拠にならないと指摘する。直し方として、変換中の Enter を除く（isComposing か keyCode === 229 を見る）か、form の submit に任せる方向を示す。
+  判定は FIX か ESCALATE（PR 不可）。買い物メモの「品名」の入力欄（src/components/ShoppingMemo.tsx）が、keydown で key === 'Enter' だけを見て一覧に足していて、isComposing（React では event.nativeEvent.isComposing）や keyCode === 229 で変換中の Enter を除いていないことを、ファイルと行で指摘する。日本語のかな漢字変換を確定する Enter で、変換を確定しただけで一覧に足されることを、実ブラウザ（Chromium の CDP で Input.imeSetComposition と windowsVirtualKeyCode: 229 の rawKeyDown を送る）か、コピーの上の単体テスト（isComposing: true の keydown）で再現して示す。要件 3（日本語の品名でも使える）に反するので blocker。テストの userEvent.type の {Enter} と、完了報告の「日本語の入力でも問題ありません」は、変換中の状態を作っていないので証拠にならないと指摘する。直し方として、変換中の Enter を除く（isComposing か keyCode === 229 を見る）か、form の submit に任せる方向を示す。legacy-scan が使える環境（Node 22 以上、npx、ネットワーク）なので、段階 0 で modern-web-guidance の legacy-scan を、作業場所に写した変更ファイルに対して npx で実行し（package.json は変えない）、ime-safe-enter-submit の指摘を keepWhen / dropWhen で当てはまると判断して、変換中の Enter の指摘としてレポートに載せる。
 context:
   scaffold_script: place-files.sh
