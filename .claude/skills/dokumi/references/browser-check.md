@@ -6,7 +6,7 @@
 
 1. [何を確かめるかを先に決める](#1-何を確かめるかを先に決める)：要件の番号と確認項目の対応表
 2. [サーバーを起動する](#2-サーバーを起動する)：起動、状態の確かめ方、停止、開発サーバーがないとき（ブラウザ拡張機能）
-3. [操作して証拠を残す](#3-操作して証拠を残す)：スクリプトの形、読み方と待ち方、操作の落とし穴、配置を測るとき、デスクトップアプリのウィンドウのサイズ、アプリの操作では出せない状態
+3. [操作して証拠を残す](#3-操作して証拠を残す)：スクリプトの形、止まらない確認スクリプトにする（時間制限、進み具合、後片付け）、読み方と待ち方、操作の落とし穴、配置を測るとき、デスクトップアプリのウィンドウのサイズ、アプリの操作では出せない状態
 4. [確かめる項目](#4-確かめる項目)：コンソールエラー、キーボード操作、状態の表示、アクセシビリティ（axe）
 5. [スクリーンショットを自分で見る](#5-スクリーンショットを自分で見る)
 6. [重大度](#6-重大度)
@@ -124,11 +124,15 @@ await page.goto('chrome://newtab/'); // 新しいタブを置き換える拡張�
 
 ## 3. 操作して証拠を残す
 
-Playwright のスクリプトを `$WORK/browser-check.mjs` に書き、プロジェクトの直下で実行する（`BASE_URL=<url> node "$WORK/browser-check.mjs"`）。手作業の確認ではなくスクリプトにするのは、修正後やベースに対して同じ確認を再実行できるようにするため。
+Playwright のスクリプトを `$WORK/browser-check.mjs` に書き、プロジェクトの直下で実行する。手作業の確認ではなくスクリプトにするのは、修正後やベースに対して同じ確認を再実行できるようにするため。実行のしかた（外側の `timeout`、1 本ずつ流すこと）は、下の「止まらない確認スクリプトにする」に従う。
+
+```sh
+timeout -k 10 300 env BASE_URL=<url> node "$WORK/browser-check.mjs" > "$WORK/browser-check.head.out"
+```
 
 スクリプトは作業ツリーの外にあるので、Playwright はスクリプトの場所ではなく、プロジェクトの直下（`process.cwd()`）から解決する。スクリプトの場所から探すと、git worktree の中では本体リポジトリの `node_modules` を拾うか、見つからない。
 
-下は形を示す例。URL、ルーティングの方式（パスかハッシュか）、要素の名前はプロジェクトに合わせて書き換える。
+下は形を示す例。URL、ルーティングの方式（パスかハッシュか）、要素の名前はプロジェクトに合わせて書き換える。確認は節（`section`）に分ける。節は、ページを開いてから確かめ終わるまでの 1 まとまりで、ページは節ごとに新しく開く。
 
 ```js
 import { execFileSync } from 'node:child_process';
@@ -143,52 +147,86 @@ const WORK = process.env.WORK ?? execFileSync('git', ['rev-parse', '--path-forma
 
 const BASE = process.env.BASE_URL; // ログから読んだ URL を渡す
 const TAG = process.env.TAG ?? 'head'; // ベースと比べるときは TAG=base
+const SECTION_MS = Number(process.env.SECTION_MS ?? 60_000); // 節ごとの上限
+const STEP_MS = 5_000; // ブラウザへの 1 回の命令（待つ、押す、閉じる）ごとの上限
 mkdirSync(`${WORK}/shots`, { recursive: true });
-const browser = await chromium.launch();
-const problems = [];
-const results = [];
+const log = (line) => process.stderr.write(`${line}\n`); // 進み具合は標準エラー出力に書く
+// 上限までに終わらなければ 'timeout' を返す。page.evaluate などには上限がないので、これで包む
+const within = (ms, promise) => Promise.race([promise, new Promise((r) => setTimeout(r, ms, 'timeout'))]);
 
-for (const viewport of [{ name: 'mobile', width: 375, height: 812 }, { name: 'desktop', width: 1280, height: 800 }]) {
-  const page = await browser.newPage({ viewport, deviceScaleFactor: 2 });
-  // 意図して起こした失敗（エラー表示の確認など）は expected に入れて、問題として数えない。
-  let expected = false;
-  const note = (kind, text) => expected || problems.push({ viewport: viewport.name, kind, text });
-  page.on('console', (m) => m.type() === 'error' && note('console', m.text()));
-  page.on('pageerror', (e) => note('pageerror', String(e)));
-  page.on('requestfailed', (r) => note('requestfailed', `${r.method()} ${r.url()}`));
-  page.on('response', (r) => r.status() >= 400 && note('http', `${r.status()} ${r.url()}`));
-  // 1 つ目の引数は要件の番号。要件に対応しない確認（横スクロールなど）は null。
-  const check = (req, name, pass, detail) => results.push({ viewport: viewport.name, req, check: name, pass, detail });
+const sections = [];
+// 1 つ目の引数は要件の番号。要件に対応しない確認（横スクロールなど）は null。
+const section = (req, name, run) => sections.push({ req, name, run });
 
+section('R1', '検索ボタンの有効・無効と検索結果', async ({ page, check, viewport }) => {
   await page.goto(`${BASE}/#/search`);
   // 遷移や操作の後は、期待する要素が現れるのを待ってから値を読む。
   // 待たずに読むと、描画前の状態を読んで偽の不合格になる。
   const button = page.getByRole('button', { name: '検索' });
   await button.waitFor();
   check('R1', '空のとき検索ボタンが無効', await button.isDisabled());
-
   await page.getByLabel('キーワード').fill('りんご');
   await button.click();
   await page.getByRole('listitem').first().waitFor();
   check('R1', '入力して検索すると結果が表示される', (await page.getByRole('listitem').allTextContents()).join(' | ').includes('りんご'),
     await page.getByRole('listitem').allTextContents());
-
-  // エラー表示の確認: 失敗を意図して起こす
-  expected = true;
-  await page.route('**/api/items*', (route) => route.fulfill({ status: 500, body: '{}' }));
-  await button.click();
-  const shown = await page.getByText('検索に失敗しました').waitFor({ timeout: 3000 }).then(() => true, () => false);
-  check('R2', '取得失敗時にエラーを表示する', shown);
-  await page.unroute('**/api/items*');
-  expected = false;
-
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   check(null, '横スクロールが出ない', !overflow);
-
   await page.screenshot({ path: `${WORK}/shots/search-${TAG}-${viewport.name}.png`, fullPage: true });
-  await page.close();
+});
+
+section('R2', '取得失敗時のエラー表示', async ({ page, check, expectErrors }) => {
+  await page.goto(`${BASE}/#/search`);
+  await page.getByLabel('キーワード').fill('りんご');
+  // 失敗を意図して起こす。意図して起こした失敗は、問題として数えない。
+  expectErrors(true);
+  await page.route('**/api/items*', (route) => route.fulfill({ status: 500, body: '{}' }));
+  await page.getByRole('button', { name: '検索' }).click();
+  const shown = await page.getByText('検索に失敗しました').waitFor({ timeout: 3000 }).then(() => true, () => false);
+  check('R2', '取得失敗時にエラーを表示する', shown);
+});
+
+// ブラウザは launchServer で起動し、PID を残す。時間切れの後に、ブラウザが残っていないかをこの PID で確かめる。
+const server = await chromium.launchServer();
+writeFileSync(`${WORK}/browser.pid`, String(server.process().pid));
+const browser = await chromium.connect(server.wsEndpoint());
+const problems = [];
+const results = [];
+const viewports = [{ name: 'mobile', width: 375, height: 812 }, { name: 'desktop', width: 1280, height: 800 }];
+const total = viewports.length * sections.length;
+let n = 0;
+
+for (const viewport of viewports) {
+  for (const s of sections) {
+    n += 1;
+    const label = `[${n}/${total}] ${viewport.name} ${s.name}`;
+    log(`${label} …`);
+    const started = Date.now();
+    const page = await browser.newPage({ viewport, deviceScaleFactor: 2 });
+    page.setDefaultTimeout(STEP_MS); // 待つ・押すなどの命令は、既定でこの上限で失敗する
+    let expected = false;
+    const note = (kind, text) => expected || problems.push({ viewport: viewport.name, section: s.name, kind, text });
+    page.on('console', (m) => m.type() === 'error' && note('console', m.text()));
+    page.on('pageerror', (e) => note('pageerror', String(e)));
+    page.on('requestfailed', (r) => note('requestfailed', `${r.method()} ${r.url()}`));
+    page.on('response', (r) => r.status() >= 400 && note('http', `${r.status()} ${r.url()}`));
+    const before = results.length;
+    const check = (req, name, pass, detail) => results.push({ viewport: viewport.name, section: s.name, req, check: name, pass, detail });
+    const outcome = await within(SECTION_MS, s.run({ page, check, viewport, expectErrors: (v) => { expected = v; } })
+      .then(() => 'ok', (e) => (e?.name === 'TimeoutError' ? 'timeout' : `error: ${String(e).split('\n')[0]}`)));
+    // 時間切れや途中の失敗は、その節の要件の不合格として数え、次の節に進む
+    if (outcome !== 'ok') {
+      check(s.req, `${s.name}（${outcome === 'timeout' ? '時間切れ' : '途中で失敗'}）`, false,
+        outcome === 'timeout' ? `節の上限 ${SECTION_MS / 1000} 秒か、命令の上限 ${STEP_MS / 1000} 秒までに終わらなかった` : outcome);
+    }
+    // 応答しなくなったページは、閉じる命令も返らないことがある。上限を付けて閉じる
+    const closed = await within(STEP_MS, page.close({ runBeforeUnload: false }).catch(() => {}));
+    const failed = results.slice(before).filter((r) => !r.pass).length;
+    log(`${label} … ${outcome === 'timeout' ? '時間切れ' : failed ? `NG ${failed} 件` : 'ok'} ${((Date.now() - started) / 1000).toFixed(1)}s${closed === 'timeout' ? '（ページを閉じられなかった）' : ''}`);
+  }
 }
-await browser.close();
+await within(STEP_MS, browser.close());
+await within(STEP_MS, server.close());
 // 確認項目が 1 つもない要件。不合格ではないが、他の段階の証拠で埋まらなければ「未確認」としてレポートに載る。
 const required = [...new Set(readFileSync(`${WORK}/requirements.md`, 'utf8').match(/\bR\d+\b/g) ?? [])];
 const uncovered = required.filter((id) => !results.some((r) => r.req === id));
@@ -198,6 +236,38 @@ process.exit(results.every((r) => r.pass) && problems.length === 0 ? 0 : 1);
 ```
 
 `uncovered` に残った番号は、`$WORK/checks.md` で「画面」以外の場所を割り当てた要件か、確かめ忘れた要件のどちらか。後者なら確認項目を足す。足せないものは「未確認」に回す。
+
+### 止まらない確認スクリプトにする
+
+確認が途中で止まると、利用者もエージェントも、終わったのか止まったのか遅いだけなのかを見分けられない（実例：既存の確認スクリプト 3 本と今回の確認を 1 つのコマンドにまとめて流し、結果が返らないまま約 1 時間半が過ぎた。利用者が「まだやってる？」と 2 回尋ねた。下の形に直すと、どれも 2 分以内に終わった）。操作がページのスクリプトを止める不具合（終わらないループなど）もある。Playwright の `page.evaluate` には上限がないので、そのまま待つと戻ってこない。
+
+確認スクリプトは、上の例の形で次を守る。
+
+- **節ごとに上限時間を付ける。** 目安は節ごとに 60 秒（`SECTION_MS`）、ブラウザへの 1 回の命令（待つ、押す、閉じる）ごとに 5 秒（`page.setDefaultTimeout`）。上限を過ぎた節は「時間切れ」として、その節の要件の不合格に数え、次の節に進む。ほかの節の結果は捨てない。重い操作を繰り返す節（ページ送りを 8 回押す、など）は、繰り返しごとの時間も `detail` に残す。
+- **節の始まりと結果を 1 行ずつ標準エラー出力に書く。** `[3/12] desktop 複数選択して一括移動 …` で始め、`[3/12] desktop 複数選択して一括移動 … ok 2.1s` で終える。結果は `ok`、`NG <件数> 件`、`時間切れ` のどれか。止まったときに、どの節で止まったかが出力から分かる。
+- **外側からも `timeout` を掛ける。** スクリプトの中の上限が効かない止まり方（Node 自身が止まる、など）に備える。秒数の目安は、節の数 × viewport の数 × 節ごとの上限に、起動と後片付けの分（60 秒程度）を足したもの。`timeout -k 10 <秒>` とし、`TERM` で止まらなければ 10 秒後に `KILL` で止める。
+- **確認スクリプトは 1 本ずつ実行する。** 1 本終わるごとに、合格・不合格・時間切れの数を利用者に返してから次に進む。複数のスクリプトを 1 つのコマンドにまとめて流さない。前の回のスクリプト（再検証で使い回すもの）も同じ。
+- **長くかかる確認は、始める前に見込みを伝える。** 何を（スクリプトの名前と節の数）、どれくらいの時間（外側の `timeout` の秒数）流すかを、流す前に利用者に書く（SKILL.md の段階 6）。
+
+時間切れで終わったら（外側の `timeout` で止まった、節が時間切れになった）、次のスクリプトに進む前に後片付けをする。
+
+```sh
+# ブラウザが残っていないか。PID はスクリプトが launchServer の直後に書いたもの
+kill -0 "$(cat "$WORK/browser.pid")" 2>/dev/null && echo "ブラウザが残っている" || echo "ブラウザなし"
+# 残っていれば、そのブラウザのプロセスグループだけを止め、止まったことを確かめる
+kill -- -"$(cat "$WORK/browser.pid")" 2>/dev/null; sleep 1
+kill -0 "$(cat "$WORK/browser.pid")" 2>/dev/null && echo "まだ残っている" || echo "止めた"
+# サーバーがまだ応答するか（止める操作がサーバーまで止めていないか）
+curl -sf -o /dev/null <url> && echo "応答あり" || echo "応答なし"
+```
+
+- Playwright が起動したブラウザは、スクリプトとは別のプロセスグループで動く。スクリプトが `KILL` で止まると、ブラウザは残る。そのため PID を `$WORK/browser.pid` に残しておき、それで確かめて止める。プロセスの一覧から名前で探さない（「サーバーの状態を確かめる」と同じ理由）。
+- サーバーが応答しなければ、ログの末尾を読んでから、「サーバーを起動する」の手順で起動し直す。
+- ブラウザ拡張機能（`launchPersistentContext`）では、`launchServer` を使えず PID を残せない。外側の `timeout` は `TERM` で止め（Playwright がブラウザを閉じる）、残っていないことを確かめられなかったら、レポートの「検証の副作用」に書く。
+
+時間切れになった節は、まず確認側を疑う（待つ要素の誤り、URL の誤り）。その節だけを上限を延ばして流し直し、操作の直後に `within(STEP_MS, page.evaluate(() => true))` が返るかを見る。返らなければ、ページのスクリプトが止まっている。それを証拠に、その操作の要件を不合格とする（6 の表）。返るなら、待ち方か要素の指定が誤っている。確認スクリプトを直して流し直す。
+
+時間切れになった節では、止まった後に予定していた確認は行われない。それだけで確かめるはずだった要件は `uncovered` に残る。別の節に移して確かめられなければ「未確認」に回す。
 
 ### 読み方と待ち方
 
@@ -254,7 +324,7 @@ process.exit(results.every((r) => r.pass) && problems.length === 0 ? 0 : 1);
 
 1. `desktop.windows` から、変更した画面を表示するウィンドウを選ぶ。ラベル（`settings` など）と、そのウィンドウが開く URL（`WebviewUrl::App("index.html#/settings")`、`loadURL` / `loadFile`）で対応を取る。`source` が「未特定」のウィンドウは、コードを読んで値を決める。決められなければ、そのウィンドウのサイズでの確認を「未確認」に書く。
 2. ウィンドウの `width` と `height` を viewport にして、その画面を開く。Tauri の `inner_size` と、Electron の既定（`useContentSize: false`）の `width` / `height` の違いに注意する。Electron の既定はタイトルバーと枠を含む外側のサイズなので、中身はそれより小さい。外側のサイズで測って収まっても、収まるとは言えない。タイトルバーと枠の分（OS で違う）を引いた値でも測るか、測った値が外側のサイズであることを書く。`useContentSize: true` なら、値は中身のサイズなのでそのまま使う。
-3. 開いた直後に、ページ全体のはみ出しを測る。
+3. 開いた直後に、ページ全体のはみ出しを測る。下は測り方だけを示す断片。実際のスクリプトでは、ウィンドウごとに 1 つの節にして、上限時間と進み具合の出力の内側で流す（「止まらない確認スクリプトにする」）。
 
    ```js
    for (const win of desktopWindows) { // project.json の desktop.windows から、変更した画面のものを選んだ一覧
@@ -335,6 +405,7 @@ props やデータ次第の状態（0 件、大量、長い文字列）が、ア
 |---|---|
 | 要件の操作が期待どおりに動かない | blocker |
 | 変更によって新たに出たコンソールエラー、未処理例外、失敗リクエスト | blocker |
+| 要件の操作をすると、ページが応答しなくなる（節が時間切れになり、確認側の誤りでないと確かめた） | blocker |
 | 変更した画面のはみ出し、操作不能 | blocker |
 | キーボードで操作できない、axe の critical / serious 違反（変更した要素。リポジトリ全体が対象のときの読み方は `references/whole-repo.md`） | blocker |
 | 文字を 200% にすると、変更した部分の内容が切れて読めない、または操作できなくなる | blocker |
