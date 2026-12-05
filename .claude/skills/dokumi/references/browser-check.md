@@ -6,7 +6,7 @@
 
 1. [何を確かめるかを先に決める](#1-何を確かめるかを先に決める)：要件の番号と確認項目の対応表
 2. [サーバーを起動する](#2-サーバーを起動する)：起動、状態の確かめ方、停止、開発サーバーがないとき（ブラウザ拡張機能）
-3. [操作して証拠を残す](#3-操作して証拠を残す)：スクリプトの形、止まらない確認スクリプトにする（時間制限、進み具合、後片付け）、読み方と待ち方、操作の落とし穴、配置を測るとき、デスクトップアプリのウィンドウのサイズ、アプリの操作では出せない状態
+3. [操作して証拠を残す](#3-操作して証拠を残す)：スクリプトの形、止まらない確認スクリプトにする（時間制限、進み具合、後片付け）、読み方と待ち方、操作の落とし穴、配置を測るとき、デスクトップアプリのウィンドウのサイズ、日本語入力の変換中の Enter、アプリの操作では出せない状態
 4. [確かめる項目](#4-確かめる項目)：コンソールエラー、キーボード操作、状態の表示、アクセシビリティ（axe）
 5. [スクリーンショットを自分で見る](#5-スクリーンショットを自分で見る)
 6. [重大度](#6-重大度)
@@ -348,6 +348,39 @@ curl -sf -o /dev/null <url> && echo "応答あり" || echo "応答なし"
 
 はみ出していれば、測った値（`scrollHeight` と `clientHeight`、`scrollWidth` と `clientWidth`）と、設定の値とその場所（`source`）を証拠にする。「ウィンドウのサイズで開くとスクロールが出る」と、値つきで書く。重大度は 6 の表に従う。
 
+### 日本語入力の変換中の Enter を再現する
+
+入力欄で Enter を「決定」に使う処理を足した・変えたときに使う（`references/frontend-checklist.md` の「日本語入力（IME）」）。Playwright の `keyboard.press` や `fill` では、変換中の状態を作れない。Chromium の CDP で、変換中の文字を置き、変換を確定する Enter を送る。変換を確定する Enter は、Chrome では `isComposing: true`、`keyCode: 229` の `keydown` として届く。下は形を示す断片。実際のスクリプトでは 1 つの節にして、上限時間と進み具合の出力の内側で流す（「止まらない確認スクリプトにする」）。
+
+```js
+// 確認側の前提を確かめるため、届いた keydown を記録する
+await page.evaluate(() => {
+  window.__keys = [];
+  document.addEventListener('keydown', (e) => window.__keys.push({ key: e.key, isComposing: e.isComposing, keyCode: e.keyCode }), true);
+});
+const input = page.getByRole('textbox', { name: '品名' });
+const items = page.getByRole('list', { name: 'メモ' }).getByRole('listitem');
+await input.focus();
+const cdp = await page.context().newCDPSession(page);
+await cdp.send('Input.imeSetComposition', { text: 'しょうゆ', selectionStart: 4, selectionEnd: 4 });
+await cdp.send('Input.dispatchKeyEvent', {
+  type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 229, // nativeVirtualKeyCode は付けない
+});
+await cdp.send('Input.insertText', { text: 'しょうゆ' }); // 変換の確定
+const keys = await page.evaluate(() => window.__keys);
+check(null, '変換中の Enter として届いた', keys.some((k) => k.key === 'Enter' && k.isComposing && k.keyCode === 229), keys);
+check('R1', '変換を確定しただけでは一覧に足されない', (await items.count()) === 0, await items.allTextContents());
+await page.keyboard.press('Enter'); // 確定した後のふつうの Enter
+check('R1', '確定した後の Enter で一覧に足される', (await items.count()) === 1, await items.allTextContents());
+```
+
+- **届いた `keydown` を先に確かめる。** `isComposing: true` と `keyCode: 229` で届いていなければ、変換中の状態を作れていない。その後の結果は、変換中の Enter についての証拠にならない（「操作の落とし穴」の 1 つ目と同じ）。
+- **確定の後のふつうの Enter も確かめる。** 変換中の Enter を除く修正で、Enter での決定そのものが壊れていないことを示す。
+- **`nativeVirtualKeyCode: 229` を付けない。** macOS では Chrome のショートカットとして解釈され、タブが `chrome://settings/help` に移ったことがある。製品の不具合に見えるが、確認方法の誤りである。`windowsVirtualKeyCode` だけを付ける。ページの URL が変わっていないことも確かめる。
+- CDP は Chromium だけで使える。WebKit と Firefox での確認は「未確認」と書く。
+
+直す前に確定の Enter で決定され、直した後に決定されないことを、同じスクリプトで示すと証拠が強くなる。直した後はコピーの上で確かめる（`references/proving.md` の「壊して確かめる・直して確かめる」）。
+
 ### アプリの操作では出せない状態を確かめる
 
 props やデータ次第の状態（0 件、大量、長い文字列）が、アプリの画面からは作れないことがある。次の順で試す。
@@ -381,6 +414,7 @@ props やデータ次第の状態（0 件、大量、長い文字列）が、ア
 | 横方向のはみ出し | `scrollWidth > clientWidth` |
 | デスクトップアプリのウィンドウのサイズ（`project.json` の `desktop` があるとき） | 変更した画面のウィンドウのサイズと最小サイズを viewport にして開き、`document.scrollingElement` の `scrollHeight > clientHeight` と `scrollWidth > clientWidth` を測る（3 の「デスクトップアプリのウィンドウのサイズで測る」） |
 | キーボード操作 | `Tab` で変更した操作要素に到達でき、`Enter` / `Space` で動き、フォーカスが見える（フォーカス時のスクリーンショット） |
+| 日本語入力（Enter で決定する入力欄を足した・変えたとき） | CDP で変換中の状態を作り、変換を確定する Enter で決定されないこと、確定した後の Enter で決定されることを確かめる（3 の「日本語入力の変換中の Enter を再現する」） |
 | 状態の表示 | ローディング、空、エラーを実際に出す。`page.route()` で応答を遅らせる、空配列を返す、500 を返す |
 | アクセシビリティ違反 | axe を実行する（`references/axe.md`）。プロジェクトにも環境になければ、プロジェクトの外に取得して使う。取得もできないとき（ネットワークに出られない）だけ「axe なしのため自動検査は未実施」と書き、キーボード操作と名前の確認を手で行う |
 | 長い文字列、大量データ | 入力や `page.route()` の応答で与え、崩れないかをスクリーンショットで確認 |
@@ -411,6 +445,7 @@ props やデータ次第の状態（0 件、大量、長い文字列）が、ア
 | 文字を 200% にすると、変更した部分の内容が切れて読めない、または操作できなくなる | blocker |
 | デスクトップアプリのウィンドウのサイズで開くと、変更した画面にスクロールが出る。要件や設計書が「スクロールなしで収まる」としている | blocker |
 | 対応ブラウザのエンジンで、要件の操作が動かない | blocker |
+| 日本語の変換を確定する Enter で、入力欄が決定される（利用者が IME で入力するアプリ） | blocker |
 | 文字を 200% にしても変更した文字が大きくならない（`px` で固定）、拡大時の軽微な崩れ、ほかのエンジンでの見た目の違い | warning |
 | axe の moderate / minor 違反、見た目の軽微な崩れ | warning |
 | デスクトップアプリのウィンドウのサイズで開くと、変更した画面にスクロールが出る。要件や設計書が何も決めていない | warning（判断が要るもの。ウィンドウを大きくするか、中身を詰めるか、スクロールを許すかを人が決める） |
