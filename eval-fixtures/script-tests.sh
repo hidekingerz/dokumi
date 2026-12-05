@@ -61,15 +61,20 @@ ok "detect: スキル自身のファイルを変更に数えない" "$(q 'p.diff
 ok "detect: スキルの試験用ファイルで touchesUi にならない" "$(q 'p.diff.touchesUi')" false
 ok "detect: テストランナーが拾い得るスキル内のテストを報告する" "$(q 'p.interference?.testFilesUnderSkills?.join(",")')" ".claude/skills/dokumi/evals/c/files/overlay/test/Page.test.tsx"
 ok "detect: 作業ツリーの中の一時置き場（.dokumi）に残ったテストも報告する" "$(q 'p.interference?.testFilesUnderWork?.join(",")')" ".dokumi/review/repro.test.ts"
+ok "detect: legacy-scan の対象は変更したソースだけ（テスト、スキル自身、作業ファイルを除く）" "$(q 'p.legacyScan.targets.join(",")')" "src/stub.ts,src/ui.ts"
+ok "detect: Node 22 以上と npx があれば legacy-scan を実行できるとする" "$(q 'p.legacyScan.runnable+" "+(Number(process.versions.node.split(".")[0])>=22)+" "+Boolean(p.legacyScan.npx)')" "true true true"
+ok "detect: legacy-scan は npx で動かし、利用状況の送信を止める" "$(q '/^DISABLE_TELEMETRY=1 npx -y modern-web-guidance@latest legacy-scan /.test(p.legacyScan.command)')" true
 ok "detect: 作業場所（workDir）は作業ツリーの外の .git/dokumi" "$(q 'p.workDir')" "$(cd "$W" && pwd -P)/.git/dokumi"
 git worktree add -q --detach "$W.linked" HEAD
 ok "detect: worktree の作業場所は worktree ごとに分かれ、その作業ツリーの外にある" "$(cd "$W.linked" && node "$SK/detect-project.mjs" --base main | node -e 'const p=JSON.parse(require("fs").readFileSync(0));const t=require("child_process").execSync("git rev-parse --show-toplevel",{encoding:"utf8"}).trim();console.log(p.workDir.endsWith("/.git/worktrees/"+require("path").basename(t)+"/dokumi")+" "+p.workDir.startsWith(t+"/"))')" "true false"
 git worktree remove --force "$W.linked"
 git add src && git commit -qm third
 det=$(node "$SK/detect-project.mjs" --all)
+ok "detect --all: legacy-scan の対象も全ファイル（テストは除く）" "$(q 'p.legacyScan.targets.includes("src/index.html")+" "+p.legacyScan.targets.includes("src/a.ts")+" "+p.legacyScan.targets.includes("test/old.test.ts")')" "true true false"
 ok "detect --all: 差分がなくても全ファイルを対象にする" "$(q 'p.diff.touchesUi+" "+p.diff.all.includes("src/index.html")+" "+p.diff.whole')" "true true true"
 det=$(node "$SK/detect-project.mjs" --base main)
 ok "detect: --all なしでは従来どおり差分だけ" "$(q 'p.diff.files+" "+p.diff.whole')" "0 false"
+ok "detect: 差分がなければ legacy-scan の対象も空" "$(q 'p.legacyScan.targets.length+" "+/対象のソースがない/.test(p.legacyScan.note)')" "0 true"
 ok "detect: Web アプリでは desktop が null" "$(q 'p.desktop')" null
 
 # デスクトップアプリ: Tauri の tauri.conf.json と、Rust の .inner_size(...) からウィンドウのサイズを出す。

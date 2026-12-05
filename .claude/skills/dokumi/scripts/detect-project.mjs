@@ -345,6 +345,38 @@ function detectDesktop() {
 }
 const desktop = detectDesktop();
 
+// modern-web-guidance の legacy-scan（段階 7）を実行できるか。Node 22 以上と npx が要る。
+// ネットワークに出られるかはここでは確かめない。段階 0 で実際に実行し、失敗すれば「未実施」にする。
+// 対象は変更したソース（--all なら全ファイル）。テストと、スキル自身・作業ファイルは含めない。
+function detectLegacyScan() {
+  const minNode = 22;
+  const pathNode = process.versions.node;
+  let npx = null;
+  try {
+    npx = execFileSync('npx', ['--version'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 30000 }).trim() || null;
+  } catch {
+    npx = null;
+  }
+  const reasons = [];
+  if (Number(pathNode.split('.')[0]) < minNode) reasons.push(`PATH の Node.js が ${pathNode}（legacy-scan は ${minNode} 以上が必要）`);
+  if (!npx) reasons.push('npx が見つからない');
+  const targets = changed.filter((f) => /\.([cm]?[jt]sx?|vue|svelte|astro|html?|css|scss|sass|less)$/.test(f) && !testPattern.test(f));
+  return {
+    runnable: reasons.length === 0,
+    reasons,
+    npx,
+    targets,
+    command: 'DISABLE_TELEMETRY=1 npx -y modern-web-guidance@latest legacy-scan <dir> --json',
+    note:
+      reasons.length > 0
+        ? '段階 7 の legacy-scan は「未実施」。依存は足さない。'
+        : targets.length === 0
+          ? '対象のソースがないので、legacy-scan は実行しない。'
+          : '段階 0 で targets を作業場所に写して実行する。ネットワークに出られなければ「未実施」。',
+  };
+}
+const legacyScan = detectLegacyScan();
+
 console.log(
   JSON.stringify(
     {
@@ -370,6 +402,8 @@ console.log(
       playwrightAvailable: locatePlaywright(),
       // デスクトップアプリ（Tauri、Electron）なら、ウィンドウごとのサイズ。Web アプリなら null。段階 6 で使う。
       desktop,
+      // 段階 7 の legacy-scan（modern-web-guidance）を実行できるかと、その対象。runnable が false なら「未実施」。
+      legacyScan,
       interference: {
         testFilesUnderSkills,
         testFilesUnderWork,
