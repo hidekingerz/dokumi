@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # dokumi のスクリプト（detect-project.mjs、scan-diff.mjs、diff-styles.mjs）と、試験ケースの土台を作る setup-case.sh、
-# ajimi のスクリプト（validate.mjs、browser.mjs、runner.mjs）と setup-ajimi-case.sh、dokumi の段階 6 が ajimi を使うための土台の試験。一時ディレクトリに小さなリポジトリを作って実行する。
+# ajimi のスクリプト（validate.mjs、browser.mjs、runner.mjs）と setup-ajimi-case.sh、dokumi の段階 6 が ajimi を使うための土台、テストの DOM 実装の例外が表に出るかの試験。一時ディレクトリに小さなリポジトリを作って実行する。
 # 使い方: bash eval-fixtures/script-tests.sh [scripts ディレクトリ]（省略時はこのリポジトリのスキル）
 set -u
 SK=$(cd "${1:-$(dirname "$0")/../.claude/skills/dokumi/scripts}" && pwd) || exit 2
@@ -146,6 +146,36 @@ ok "dom-api: setup ファイルの代役も見る" "$(dq 'h.filter(f=>f.line===1
 echo '{"name":"j","devDependencies":{"vitest":"^5.0.0","happy-dom":"^21.0.0"}}' > package.json
 ok "dom-api: happy-dom にある API（showModal、scrollIntoView）は拾わない" "$(dq 's.testEnvironments.join(",")+" "+h.map(f=>f.line).sort().join(",")')" "happy-dom 2,4"
 cd "$W"; rm -rf "$J"
+
+# テストの DOM 実装にない API の例外が表に出るかは、DOM を誰が作ったかで変わる（SKILL.md の段階 1）。base-app の vitest と jsdom で確かめる。
+BA="$FX/base-app/node_modules"
+if [ -x "$BA/.bin/vitest" ] && [ -d "$BA/jsdom" ]; then
+  V="$W.domerr"; mkdir -p "$V/test" && cd "$V" && ln -s "$BA" node_modules && echo '{"name":"v","type":"module"}' > package.json
+  cat > test/own.test.js <<'JS'
+import { JSDOM } from 'jsdom';
+import { expect, test } from 'vitest';
+test('自分で作った JSDOM', () => {
+  const { window } = new JSDOM('<button>b</button>');
+  const b = window.document.querySelector('button');
+  let reached = false;
+  b.addEventListener('click', () => { b.showPopover(); reached = true; });
+  b.dispatchEvent(new window.MouseEvent('click'));
+  expect(reached).toBe(false);
+});
+JS
+  sed -e '1i\
+// @vitest-environment jsdom' -e "/from 'jsdom'/d" -e "s/自分で作った JSDOM/Vitest の jsdom 環境/" \
+    -e "s/const { window } = new JSDOM('<button>b<\/button>');/document.body.innerHTML = '<button>b<\/button>';/" \
+    -e 's/window\.//g' test/own.test.js > test/env.test.js
+  ./node_modules/.bin/vitest run test/own.test.js --silent=false > own.log 2>&1; code=$?
+  ok "dom-error: 自分で作った JSDOM では、リスナーの中の例外でテストは落ちず、終了コードは 0（Unhandled Errors も出ない）" "$code $(grep -c 'Tests  1 passed' own.log) $(grep -c 'Unhandled Errors' own.log)" "0 1 0"
+  ok "dom-error: 自分で作った JSDOM の例外は、--silent=false の標準エラー出力のスタックにだけ残る" "$(grep -c '^TypeError: b.showPopover is not a function' own.log) $(./node_modules/.bin/vitest run test/own.test.js 2>&1 | grep -c TypeError)" "1 0"
+  ./node_modules/.bin/vitest run test/env.test.js --silent=false > env.log 2>&1; code=$?
+  ok "dom-error: Vitest の jsdom 環境では、リスナーの中の例外が Unhandled Errors になり、終了コードは 1" "$code $(grep -c 'Unhandled Errors' env.log) $(grep -c 'TypeError: b.showPopover is not a function' env.log)" "1 1 1"
+  cd "$W"; rm -rf "$V"
+else
+  echo "skip dom-error: eval-fixtures/base-app に vitest と jsdom がない（npm ci で入れる）"
+fi
 
 # setup-case.sh: 作成先を確かめてから .git を消す。本物の dokumi のリポジトリでは試さず、写しで試す。
 S=$(mktemp -d)

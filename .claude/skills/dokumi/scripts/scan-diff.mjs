@@ -238,7 +238,7 @@ if (apiHits.length > 0) {
   const texts = new Map(candidates.map((p) => [p, readFileSync(join(root, p), 'utf8')]));
   for (const { entry, envs, file, line, text } of apiHits) {
     const stubs = [...texts].filter(([, body]) => entry.stub.test(body)).map(([p]) => p);
-    const head = `${entry.api} はテストの DOM 実装（${envs.join('、')}）にない。テストの中では例外になるか何も起きず、イベントリスナーの中の例外はテストに伝わらない。`;
+    const head = `${entry.api} はテストの DOM 実装（${envs.join('、')}）にない。テストの中では例外になるか何も起きず、テストが自分で DOM を作ったときは、イベントリスナーの中の例外がテストに伝わらない。`;
     if (stubs.length > 0)
       add('test-env-missing-api', 'note', file, line, text,
         `${head}テスト側に同じ名前がある（${stubs.slice(0, 3).join('、')}）。代役として、その振る舞いに届いているかを確かめる。`);

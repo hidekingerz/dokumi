@@ -285,7 +285,7 @@ ln -s "$PWD/node_modules" "$VARIANT/node_modules"
 
 ## テスト環境にない API による空振りを示す
 
-テストの DOM 実装（jsdom、happy-dom）にない API（`showModal()`、Popover API、`moveBefore()` など）を製品コードが呼ぶと、テストの中では例外になる。イベントリスナーの中の例外は、jsdom も happy-dom も `dispatchEvent` の呼び出し元に伝えない。そのため、ダイアログが開かないまま、「開いている間は〜しない」テストが通ることがある。段階 1 のログの例外や、段階 2 の `test-env-missing-api` から、次の順で空振りを実行で示す。
+テストの DOM 実装（jsdom、happy-dom）にない API（`showModal()`、Popover API、`moveBefore()` など）を製品コードが呼ぶと、テストの中では例外になる。テストが自分で `new JSDOM()` や happy-dom の `new Window()` を作ったときは、イベントリスナーの中の例外が `dispatchEvent` の呼び出し元に伝わらない。そのため、ダイアログが開かないまま、「開いている間は〜しない」テストが通ることがある。テストランナーの環境（Vitest の `jsdom` / `happy-dom` 環境、Jest の jsdom 環境）では、例外が表に出てテストが落ちるか、`Unhandled Errors` で終了コードが 0 でなくなる（SKILL.md の段階 1）。この手順は、テストが自分で DOM を作る場合と、テストが API の呼び出しを例外の出ない形で避けている場合に使う。段階 1 のログの例外や、段階 2 の `test-env-missing-api` から、次の順で空振りを実行で示す。
 
 1. 対象を書き出す。API を呼ぶ行、その API に頼る振る舞い（例：開いている間は矢印キーを無視する `if (dialog.open) return;`）、その振る舞いを確かめるとしているテスト。段階 1 のログに例外があれば、どのテストの実行中に出たかも添える。
 2. テストの DOM 実装にその API がないことを、プロジェクトに入っている版で確かめる。結果は証拠として残す。

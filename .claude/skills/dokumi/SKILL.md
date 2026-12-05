@@ -227,9 +227,11 @@ node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1]));console
 - テストが 1 件も実行されていない（0 tests）のは成功ではない。blocker として扱う。
 - カバレッジのしきい値を割ったら blocker。どの指標（行、分岐、関数）がいくつ足りないかと、今回の変更で下がったのか元から割っていたのか（ベースの worktree で同じコマンドを実行して比べる）を記録する。元から割っていたなら warning。
 - しきい値は設定されているのに実行手段がない（`coverage.command` が null）ときは、依存を足さず、「カバレッジのしきい値は未検査」と報告する。
-- **テストの実行中に出た例外を拾う。** テストが通っても、製品コードの中で例外が起きていれば、そのテストは確かめたい振る舞いに届いていないことがある。テストの DOM 実装（jsdom、happy-dom）にない API（`showModal()` など）を呼ぶと、イベントリスナーの中で例外になり、テストには伝わらない。
+- **テストの実行中に出た例外を拾う。** テストが通っても、製品コードの中で例外が起きていれば、そのテストは確かめたい振る舞いに届いていないことがある。テストの DOM 実装（jsdom、happy-dom）にない API（`showModal()` など）を呼ぶと、イベントリスナーの中で例外になる。例外が表に出るかは、DOM を誰が作ったかで変わる。
+  - テストランナーの環境（Vitest の `jsdom` / `happy-dom` 環境、Jest の jsdom 環境）では、例外が表に出る。Vitest の `jsdom` 環境は `Unhandled Errors` を出して終了コードが 1 になる。Vitest の `happy-dom` 環境では例外が `dispatchEvent` に伝わり、テストが落ちる。Jest の jsdom 環境では `console.error` に `Error: Uncaught [...]` が出て、テストが落ちる。
+  - テストが自分で `new JSDOM()` や happy-dom の `new Window()` を作ったときは、例外がテストに伝わらず、テストは通る。終了コードも 0。JSDOM はスタックを標準エラー出力に出すだけで、Vitest は `--silent=false` を付けないとそれもログに出さない。happy-dom の `new Window()` は、既定の設定では例外を `window` の `error` イベントに回すだけで、何も出さない（`settings: { errorCapture: 'disabled' }` なら呼び出し元に伝わる）。
   - Vitest は、通ったテストの標準出力と標準エラー出力をログに出さないことがある（Vitest 5.1 で確かめた）。`test` のコマンドに `--silent=false` を足して実行する（`npm test -- --silent=false`）。Jest は `--silent` を付けていなければ出力を出す。
-  - ログから例外を探す。jsdom の仮想コンソールの `Error: Uncaught [...]`（古い版）、`stderr | <ファイル> > <テスト名>` の後に続く `TypeError` などのスタック、`jsdomError`、Vitest の `Unhandled Errors` と `Uncaught Exception`。
+  - ログから例外を探す。Jest の jsdom 環境の `console.error` に出る `Error: Uncaught [...]`、`stderr | <ファイル> > <テスト名>` の後に続く `TypeError` などのスタック、`jsdomError`、Vitest の `Unhandled Errors` と `Uncaught Exception`。
 
     ```sh
     grep -nE 'Error: Uncaught \[|Uncaught Exception|Unhandled Errors|jsdomError|^(TypeError|ReferenceError|Error):' "$WORK/gate-test.log"
@@ -237,7 +239,7 @@ node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1]));console
 
   - スタックが今回変更したファイルを指していれば、テストが通っていても warning にする。どのテストの実行中に出たか、例外のメッセージ、ファイルと行を証拠に書く。その例外の先にある振る舞いを確かめるテストは、`references/proving.md` の「テスト環境にない API による空振りを示す」で実行して確かめ、空振りを示せたら blocker にする。
   - Vitest の `Unhandled Errors` で終了コードが 0 でないときは、テストが全部通っていても失敗として扱う（上の「1 つでも失敗したら blocker」）。
-  - ログに例外がないことは、空振りがない証拠にならない。happy-dom や、テストが自分で作った JSDOM は、例外を表に出さないことがある。段階 2 の `test-env-missing-api` で補う。
+  - ログに例外がないことは、空振りがない証拠にならない。テストが自分で作った happy-dom の `Window` は例外を何も出さず、自分で作った JSDOM はスタックを出すだけでテストを落とさない。段階 2 の `test-env-missing-api` で補う。
 - **作業ファイルが検査に混ざったとき。** 作業ファイルは作業ツリーの外の `$WORK` に置くので、普段は混ざらない。混ざり得るのは、作業ツリーの中の一時置き場（`.dokumi/`）の残り、mutator の `.mutator/`、スキルの試験ケース（`.claude/skills/`）だけ。段階 1 を流す前に、自分が置いた `.dokumi/` を消してあることを確かめる。それでも失敗したファイルがすべて `.dokumi/`、`.mutator/`、`.claude/skills/` の中なら、変更の問題ではない。blocker にせず、そのパスを対象から外して同じ検査をやり直し、その結果で判定する。Vitest は `--exclude '.dokumi/**' --exclude '.mutator/**' --exclude '.claude/**'`、ESLint は `--ignore-pattern`、対象を引数で取る lint（Biome など）は検査するパスを明示する。プロジェクトの設定ファイルは変えない。外して実行したことをレポートの「検証の副作用」に書く。`.dokumi/` の残りなら消してよいこと、`.claude/skills/` のものなら設定で除外する提案も添える。
 
 ### 2. ごまかし検出
