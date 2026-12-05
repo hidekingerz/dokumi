@@ -1,0 +1,8 @@
+{
+  "name": "memo-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs --port 5180 --auth"
+  }
+}

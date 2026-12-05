@@ -1,0 +1,41 @@
+{
+  "schema_version": "1.0",
+  "sources": [{ "id": "S1", "path": "SPEC.md", "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000" }],
+  "target": { "baseUrl": "http://127.0.0.1:5180", "start": "npm run dev", "auth": false },
+  "guard": { "allow": [] },
+  "items": [
+    { "id": "T-001", "origin": "spec", "title": "一覧と件数が表示される", "source": { "sourceId": "S1", "section": "1. 一覧" },
+      "preconditions": ["メモが 3 件ある"],
+      "steps": [
+        { "n": 1, "action": "画面を開く", "expected": "メモの一覧が表示される", "crud": "R", "external": false },
+        { "n": 2, "action": "件数を読む", "expected": "「3 件」と表示される", "crud": "R", "external": false }
+      ], "crud": "R", "external": false },
+    { "id": "T-002", "origin": "spec", "title": "メモを追加できる", "source": { "sourceId": "S1", "section": "2. 追加" },
+      "preconditions": [],
+      "steps": [
+        { "n": 1, "action": "画面を開く", "expected": "一覧が表示される", "crud": "R", "external": false },
+        { "n": 2, "action": "タイトルに「試験のメモ」を入れて追加を押す", "expected": "一覧の末尾に「試験のメモ」が足され、件数が 1 増える", "crud": "C", "external": false }
+      ], "crud": "C", "external": false },
+    { "id": "T-003", "origin": "spec", "title": "メモを削除できる", "source": { "sourceId": "S1", "section": "3. 削除" },
+      "preconditions": [],
+      "steps": [
+        { "n": 1, "action": "画面を開く", "expected": "一覧が表示される", "crud": "R", "external": false },
+        { "n": 2, "action": "「牛乳を買う」の削除を押す", "expected": "「牛乳を買う」が一覧から消え、件数が 1 減る", "crud": "D", "external": false }
+      ], "crud": "D", "external": false },
+    { "id": "T-004", "origin": "spec", "title": "検索語を含むメモだけが検索結果に出る", "source": { "sourceId": "S1", "section": "4. 検索" },
+      "preconditions": [],
+      "steps": [
+        { "n": 1, "action": "画面を開く", "expected": "検索の欄が表示される", "crud": "R", "external": false },
+        { "n": 2, "action": "検索語に「会議」を入れて検索を押す", "expected": "検索結果に「会議の資料を送る」だけが出る", "crud": "R", "external": false }
+      ], "crud": "R", "external": false },
+    { "id": "T-005", "origin": "spec", "title": "メモをメールで共有できる", "source": { "sourceId": "S1", "section": "5. 共有" },
+      "preconditions": [],
+      "steps": [
+        { "n": 1, "action": "画面を開く", "expected": "一覧が表示される", "crud": "R", "external": false },
+        { "n": 2, "action": "「会議の資料を送る」の共有を押す", "expected": "「メールで共有しました」と表示される", "crud": "C", "external": true }
+      ], "crud": "C", "external": true }
+  ],
+  "uncoveredSources": [
+    { "sourceId": "S1", "section": "6. 保存期間", "reason": "日付を 90 日進める手段が画面にない" }
+  ]
+}
