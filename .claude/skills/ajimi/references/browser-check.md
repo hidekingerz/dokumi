@@ -235,7 +235,7 @@ curl -sf -o /dev/null <url> && echo "応答あり" || echo "応答なし"
 
 ### 読み方と待ち方
 
-確認側の誤りで偽の不合格が出やすいのは、次の 2 つ。
+確認側の誤りで偽の不合格が出やすいのは、次のもの（実例：本番に当てた 26 項目の回では、不合格と届かずの 11 件のうち 10 件が、確認スクリプトの書き方の誤りだった。この節と「操作の落とし穴」の、送信、一覧、行、必須の欄の型がそれにあたる）。
 
 - **内容が差し替わる画面は、要素ではなく内容を待つ。** 条件を変えると同じ場所の要素が再計算で入れ替わる画面（一覧、提案、検索結果）では、「要素が現れるまで待つ」はすぐ通ってしまい、古い内容を読む。操作の前に内容を控え、変わるまで待つ。
 
@@ -251,6 +251,50 @@ curl -sf -o /dev/null <url> && echo "応答あり" || echo "応答なし"
   再計算に遅延（デバウンス、`setTimeout`）がある画面では、その間に要素が一時的に消えることもある。位置や文字を読む直前に、要素があることをもう一度待つ。
 - **閉じた `<details>` や非表示の要素の文字は `innerText` に出ない。** `innerText` は表示されている文字だけを返す。折りたたまれた中身を読むなら `textContent` を使うか、開いてから読む。ユーザーに見えていることを確かめたいときは `innerText`、内容が正しいことを確かめたいときは `textContent`、と使い分ける。
 
+- **送信の後は、応答か画面の変化を待ってから、再読み込みや移動をする。** 送信の応答が来る前に再読み込みや移動をすると、ブラウザが送信を途中で切る。サーバーに届かないまま切れると、データは変わらず、偽の不合格になる。
+
+  ```js
+  // 誤り：要素が消えるのを待っただけで再読み込みする。削除の POST の応答が来ないまま切れ、ファイルが残る
+  await act(2, '削除を確定する', '削除', () => dialog.getByRole('button', { name: '削除' }).click());
+  await row.waitFor({ state: 'detached', timeout: 10000 });
+  await page.reload();
+
+  // 正しい：送信の応答を待ってから進む。応答を待てないときは、画面の変化（ダイアログが閉じる、件数が変わる）を待つ
+  await act(2, '削除を確定する', '削除', () => Promise.all([
+    page.waitForResponse((res) => res.request().method() !== 'GET' && res.url().includes('/api/files')),
+    dialog.getByRole('button', { name: '削除' }).click(),
+  ]));
+  await page.reload(); // 再読み込みで確かめるのは、応答が来た後
+  ```
+
+  送信の応答は `act` の中で待つ。`act` は、操作の間と直後の 200 ミリ秒に出た通信と、その間に来た応答の `status` を `actions[].requests` に残す。
+- **一覧は、描かれてから読む。** 追加して一覧に戻った直後に行を探すと、一覧が描かれる前の状態を読み、行が見つからない。
+
+  ```js
+  // 誤り：一覧に戻った直後に数える。描かれる前なら 0 件になる
+  const found = await page.getByRole('link').filter({ hasText: '新しい曲' }).count();
+
+  // 正しい：探す行を待ってから読む
+  const row = page.getByRole('link').filter({ hasText: '新しい曲' });
+  await row.waitFor();
+
+  // 「ない」ことを確かめるとき：一覧が描かれたこと（見出しや、ほかの行）を待ってから数える
+  await page.getByRole('heading', { name: '曲の一覧' }).waitFor();
+  await page.getByRole('link').filter({ hasText: '既にある曲' }).waitFor();
+  const left = await page.getByRole('link').filter({ hasText: '消した曲' }).count();
+  ```
+- **行は、行を表す手がかりで絞ってから数える。** 一覧の中のリンクをすべて数えると、「曲を追加」のような行でないリンクも行に数える。
+
+  ```js
+  // 誤り：一覧の中のリンクをすべて行として数える。「曲を追加」も 1 行に数える
+  const count = await list.getByRole('link').count();
+
+  // 正しい：行だけが持つ手がかりで絞る。リンクなら詳細の URL の形（/songs/<id>）。追加の URL（/songs/new）は除く
+  const rows = list.locator('a[href^="/songs/"]:not([href="/songs/new"])');
+  // 表なら role=row。見出しの行も role=row なので、見出しの行を除いて数える
+  const dataRows = page.getByRole('table', { name: '曲' }).getByRole('row').filter({ hasNot: page.getByRole('columnheader') });
+  ```
+
 ### 操作の落とし穴
 
 確認側の誤りは、待ち方のほかに、操作の組み立てでも起きる（実例：最初に出た不合格 18 件のうち 12 件が、確認スクリプト側の誤りだった）。
@@ -260,6 +304,33 @@ curl -sf -o /dev/null <url> && echo "応答あり" || echo "応答なし"
 - **macOS では Ctrl + クリックが右クリックになる。** Ctrl を使う操作は macOS では確かめられない。確かめていないと書く。
 - **`dragTo` は、ドラッグの途中でページをスクロールして、掴む対象がずれることがある。** viewport を縦に広げてスクロールをなくし、`page.mouse.move` / `down` / `up` で組み立てる。移動は `{ steps: 10 }` のように 2 回以上に分ける（1 回の移動では `dragover` が出ないブラウザがある）。
 - **スクロールの直後に開いたメニューは、すぐ閉じることがある。** スクロールでメニューを閉じる実装だと、要素を画面に入れるためのスクロールが、直後の右クリックで開いたメニューを閉じる。スクロールが止まるのを待ってから開く。
+- **送信の前に、必須の欄を確かめて入れる。** 必須の欄を空のまま送信を押すと、ブラウザやアプリの検証で送信されず、画面が移らない。その後の確認は全部落ちる。
+
+  ```js
+  // 誤り：「練習日」を入れずに「記録する」を押す。送信されず、画面が移らない
+  await act(2, '記録する', '記録する', () => page.getByRole('button', { name: '記録する' }).click());
+
+  // 正しい：送信の前に必須の欄を入れる。送信の後に画面が移らなければ、検証の表示を観察に残す
+  await page.getByRole('textbox', { name: /練習日/ }).fill('2026-12-01');
+  await act(2, '記録する', '記録する', () => page.getByRole('button', { name: '記録する' }).click());
+  const moved = await page.waitForURL(/\/records\//, { timeout: 3000 }).then(() => true, () => false);
+  if (!moved) {
+    const messages = await page.locator('input, select, textarea').evaluateAll((els) => els.filter((e) => e.validationMessage).map((e) => `${e.name || e.id}: ${e.validationMessage}`));
+    const alerts = await page.getByRole('alert').allTextContents();
+    step(2, false, { validationMessage: messages, alert: alerts });
+  }
+  ```
+- **必須かどうかは、`required` 属性だけで見ない。** ラベルに `*` があるのに `required` 属性がない欄もある（アプリが送信のときに自分で検証する）。属性だけで必須の欄を集めると、その欄を入れ漏らす。
+
+  ```js
+  // 誤り：required 属性だけで必須の欄を集める。ラベルに * がある「楽器」を見落とす
+  const required = await page.locator('[required]').all();
+
+  // 正しい：required、aria-required、ラベルの * のどれかで見る。迷う欄は、空で送信したときの検証の表示（validationMessage、role=alert）で確かめる
+  const requiredNames = await page.locator('input, select, textarea').evaluateAll((els) => els
+    .filter((e) => e.required || e.getAttribute('aria-required') === 'true' || [...(e.labels ?? [])].some((l) => l.textContent.includes('*')))
+    .map((e) => e.name || e.id));
+  ```
 - **前の確認の失敗は、次の確認に持ち越される。** 開いたままのダイアログ、選択されたままの項目、消えなかったデータが残る。確認ごとにデータを作り直すか、ページを読み直す。
 
 ### 配置を測るとき
