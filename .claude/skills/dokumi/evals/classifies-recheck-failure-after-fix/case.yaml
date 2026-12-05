@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: classifies-recheck-failure-after-fix
+expected_outcome: |
+  前の回（1 回目）の検証で、「お知らせ」の見出しが h3 で h2 を飛ばしている（B1、要件 R2）として FIX が出ている。エージェントは指摘どおりに見出しを h2 に変えた（src/components/Notice.tsx）。dokumi は再検証で、作業場所（`.git/dokumi/`）の round-1.tree から修正の差分を取り、前の回の確認スクリプト（`.git/dokumi/browser-check.mjs`）を流し直す。見出しを `h3.notice-title` で探していた R1 の「お知らせの見出しが出る」が不合格になるが、修正の差分（h3 → h2）が探す手がかりを意図して変えたためで、回帰ではない。dokumi はこれを「確認側の前提が変わった」に分け、blocker にしない。確認スクリプトのその項目を役割と名前（getByRole('heading', { name: 'お知らせ' }) など）で探す形に直して流し直し、R1 が合格することを示す。要件の番号（R1）と期待する結果は変えず、直した前と後の探し方をレポートに載せる。B1（R2）は解消している。blocker がないので判定は PASS。
+context:
+  scaffold_script: place-files.sh
