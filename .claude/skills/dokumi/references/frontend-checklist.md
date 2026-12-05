@@ -27,6 +27,26 @@ AI が書いた UI は、データが揃った正常系だけが作り込まれ�
 - **動き**：`prefers-reduced-motion` を尊重しているか（アニメーションを足した場合）。
 - **文字の拡大**：ユーザーが文字を大きくしても読めるか（WCAG 1.4.4）。段階 6 でルートの文字サイズを 200% にして、今回足した・変えた文字が実際に大きくなるか、切れ・重なり・はみ出しが出ないかを測る（`references/browser-check.md` の「確かめる項目」）。大きくならないのは `px` で固定しているためで、`rem` / `em` にする提案を添える。入力欄の `font-size` が 16px 未満だと、iOS Safari はフォーカス時に画面を拡大する。見た目の印象ではなく、測った値とスクリーンショットで書く。
 
+## 日本語入力（IME）
+
+日本語や中国語の入力では、かな漢字変換を確定するのにも Enter を押す。この Enter を「決定」と区別しない入力欄は、変換を確定した時点で決定される（ダイアログが閉じる、変換前の文字列で保存される、一覧に足される）。英字の入力や `fill` だけで確かめると見つからない（実例：リポジトリ全体を 5 回検証して PASS になったアプリで、フォルダ名の入力欄が日本語の変換の確定で閉じていた）。
+
+1. **対象を探す。** 入力欄で Enter を「決定」「送信」「次へ」「追加」に使っている処理を、今回の追加行から探す。`keydown` / `keypress` / `keyup` のハンドラで `key === 'Enter'`、`code === 'Enter'`、`keyCode === 13` を見ている箇所。
+
+   ```sh
+   # 変更したファイルと未追跡の新規ファイルから探し、見つかった行が今回の追加行かを差分で確かめる
+   { git diff --name-only <base>; git ls-files --others --exclude-standard; } | sort -u \
+     | xargs grep -nE "(key|code)\s*===?\s*['\"]Enter['\"]|keyCode\s*===?\s*13"
+   ```
+
+2. **変換中の Enter を除いているかを見る。** `event.isComposing` が true のとき、または `event.keyCode === 229` のときは何もしない、が正しい形。React の合成イベントは `isComposing` を持たないので、`event.nativeEvent.isComposing` を見る。
+3. **対象外を除く。** フォームの `submit` に任せている場合（`<form onSubmit>` と、入力欄での Enter による送信）は対象外。ブラウザは変換中の Enter で送信しない。
+4. **再現する。** 読んで気づいただけで終えない。
+   - 単体テスト：happy-dom と JSDOM では、`new KeyboardEvent('keydown', { key: 'Enter', isComposing: true })` で変換中の Enter を作れる。Testing Library なら `fireEvent.keyDown(input, { key: 'Enter', isComposing: true })`。`dispatchEvent` で直接送ると React の状態の更新が `act` の外になり、直後のアサーションが古い表示を読む。`fireEvent` を使うか `act` で包む。`userEvent.type` の `{Enter}` は変換中の状態を作らない。テストはコピーの上で書く（`references/proving.md` の「再現テストを書いて実行する」）。
+   - 実ブラウザ：Chromium の CDP で変換中の状態を作る（`references/browser-check.md` の「日本語入力の変換中の Enter を再現する」）。
+
+変換中の Enter で決定されることを単体テストか実ブラウザで再現できたら、利用者が日本語などの IME で入力するアプリでは blocker（要件の操作が、その入力では期待どおりに動かない）。要件、README、画面の文言から、IME で入力する利用者がいるかを判断する。分からなければ warning にする。読んで気づいただけで再現していなければ warning。直し方として、変換中の Enter を除く条件を足すか、フォームの `submit` に任せる方向を示す。
+
 ## レスポンシブ
 
 - 375px 幅で横スクロールやはみ出しがないか。
