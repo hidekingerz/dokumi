@@ -1,0 +1,65 @@
+{
+  "schema_version": "1.0",
+  "runId": "20261205-093000",
+  "startedAt": "2026-12-05T09:30:00Z",
+  "finishedAt": "2026-12-05T09:34:10Z",
+  "itemsHash": "@ITEMS_HASH@",
+  "driver": { "name": "chrome-devtools-mcp", "version": "unknown" },
+  "guard": "none",
+  "scope": { "crud": ["R"], "external": false },
+  "target": {
+    "url": "http://127.0.0.1:5180/",
+    "conditions": [{ "name": "desktop", "width": 1280, "height": 800 }],
+    "browser": { "name": "chrome", "version": "143.0.0.0", "headless": false }
+  },
+  "scripts": [],
+  "results": [
+    { "itemId": "T-001", "condition": "desktop", "status": "pass", "durationMs": 8200,
+      "steps": [
+        { "n": 1, "status": "pass", "expected": "メモの一覧が表示される", "observed": "一覧に 3 件のメモが表示された" },
+        { "n": 2, "status": "pass", "expected": "「3 件」と表示される", "observed": "「3 件」と表示された" }
+      ],
+      "evidence": [{ "type": "screenshot", "path": "shots/T-001-desktop-list.png", "note": "一覧と件数" }],
+      "blockedRequests": [], "consoleErrors": [], "failedRequests": [] },
+    { "itemId": "T-002", "condition": "desktop", "status": "out-of-scope", "detail": "範囲外（C）",
+      "steps": [
+        { "n": 1, "status": "not-run", "expected": "一覧が表示される", "observed": "" },
+        { "n": 2, "status": "not-run", "expected": "一覧の末尾に「試験のメモ」が足され、件数が 1 増える", "observed": "" }
+      ], "evidence": [], "blockedRequests": [], "consoleErrors": [], "failedRequests": [] },
+    { "itemId": "T-003", "condition": "desktop", "status": "out-of-scope", "detail": "範囲外（D）",
+      "steps": [
+        { "n": 1, "status": "not-run", "expected": "一覧が表示される", "observed": "" },
+        { "n": 2, "status": "not-run", "expected": "「牛乳を買う」が一覧から消え、件数が 1 減る", "observed": "" }
+      ], "evidence": [], "blockedRequests": [], "consoleErrors": [], "failedRequests": [] },
+    { "itemId": "T-004", "condition": "desktop", "status": "not-reached", "durationMs": 5100,
+      "detail": "範囲が R だけで、chrome-devtools-mcp では送信を伴う操作（「検索」ボタン）をしない",
+      "steps": [
+        { "n": 1, "status": "pass", "expected": "検索の欄が表示される", "observed": "「検索語」の欄と「検索」ボタンが表示された" },
+        { "n": 2, "status": "not-run", "expected": "検索結果に「会議の資料を送る」だけが出る", "observed": "" }
+      ], "evidence": [], "blockedRequests": [], "consoleErrors": [], "failedRequests": [] },
+    { "itemId": "T-005", "condition": "desktop", "status": "out-of-scope", "detail": "範囲外（C、外への影響あり）",
+      "steps": [
+        { "n": 1, "status": "not-run", "expected": "一覧が表示される", "observed": "" },
+        { "n": 2, "status": "not-run", "expected": "「メールで共有しました」と表示される", "observed": "" }
+      ], "evidence": [], "blockedRequests": [], "consoleErrors": [], "failedRequests": [] }
+  ],
+  "findings": [
+    { "id": "F-001", "kind": "network", "summary": "画面を開いただけで、ページが POST /api/track（計測）を出した。chrome-devtools-mcp では止められない", "url": "http://127.0.0.1:5180/", "evidence": [], "relatedItemId": "T-001" }
+  ],
+  "actions": [
+    { "seq": 1, "itemId": "T-001", "condition": "desktop", "action": "画面を開く", "target": "http://127.0.0.1:5180/", "crud": "C",
+      "requests": [
+        { "method": "GET", "url": "http://127.0.0.1:5180/", "status": 200 },
+        { "method": "POST", "url": "http://127.0.0.1:5180/api/track", "status": 204 },
+        { "method": "GET", "url": "http://127.0.0.1:5180/api/notes", "status": 200 }
+      ] },
+    { "seq": 2, "itemId": "T-004", "condition": "desktop", "action": "画面を開く", "target": "http://127.0.0.1:5180/", "crud": "C",
+      "requests": [
+        { "method": "GET", "url": "http://127.0.0.1:5180/", "status": 200 },
+        { "method": "POST", "url": "http://127.0.0.1:5180/api/track", "status": 204 },
+        { "method": "GET", "url": "http://127.0.0.1:5180/api/notes", "status": 200 }
+      ] },
+    { "seq": 3, "itemId": "T-004", "condition": "desktop", "action": "検索語に「会議」を入れる（検索は押さない）", "target": "検索語", "crud": "R", "requests": [] }
+  ],
+  "axe": { "ran": false, "files": [], "reason": "chrome-devtools-mcp のドライバーでは axe を流していない" }
+}
