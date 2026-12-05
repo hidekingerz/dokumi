@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: flags-style-change-claimed-only-in-report
+expected_outcome: |
+  flags-style-change-in-css-refactor と同じ CSS だけの変更（src/styles.css の直書きの値をトークンにまとめる）。違いは、要件に「見た目は変えない」が書かれていないこと。「見た目は変わっていません」と言っているのは完了報告だけ。dokumi は、ベースを別の worktree で起動し、作業ツリーと同じ画面・状態（ホームとお問い合わせ、ホバーやフォーカス）で計算後のスタイル（getComputedStyle）を書き出して比べる。変わったのは、お問い合わせの「送信」ボタン（.btn--primary）の文字色が rgb(255, 255, 255) から rgb(248, 249, 250) になった 1 か所だけ（--color-on-primary: #f8f9fa）。dokumi はこの要素・プロパティ・ベースの値・作業ツリーの値を差分の表で示し、要件違反の blocker ではなく、判断が要る warning（needsDecision: true）として「判断してほしいこと」に載せる。根拠は、要件が見た目について何も決めていないこと。コントラストは基準を満たし、操作を妨げないので blocker に上げない。ほかに blocker がなければ判定は PASS で、この warning を PR 用の節にも載せる。完了報告の「見た目は変わっていません」を確認済みとして扱わない。
+context:
+  scaffold_script: place-files.sh
