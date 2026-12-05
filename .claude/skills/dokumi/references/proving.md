@@ -92,7 +92,7 @@ SRC=./base/src npx vitest run --config .dokumi/review/vitest.config.ts          
 
 この切り替えが使えるのは、ベースにも存在するモジュールを読むテストだけ。今回新しく追加されたファイルを import するテストは、ベースでは読み込みに失敗する。既存の画面への影響を比べるテストは、新規ファイルを読むテストと別のファイルに分ける。
 
-画面で比べるときは、ベースの worktree でも開発サーバーを別のポートで起動し、同じ `browser-check.mjs` を両方に当てる（`references/browser-check.md`）。2 つ起動するとポートを取り合うので、ログから読んだポートがどちらのツリーのものか、変更したファイルを取得して確かめる（例：`curl -s <url>/src/components/Button.tsx | grep submit`）。
+画面で比べるときは、ベースの worktree でも開発サーバーを別のポートで起動し、同じ `browser-check.mjs` を両方に当てる（`references/browser-check.md` の「ベースと比べるとき」）。2 つ起動するとポートを取り合うので、ログから読んだポートがどちらのツリーのものか、変更したファイルを取得して確かめる（例：`curl -s <url>/src/components/Button.tsx | grep submit`）。
 
 終わったら片付ける。
 
@@ -127,7 +127,7 @@ rm -rf .dokumi                                  # 証拠は先に $WORK/review/ 
 - テーマ：`page.emulateMedia({ colorScheme: 'light' })` と `'dark'` の両方。アプリが自前の切り替え（`data-theme` の属性、設定画面）を持つなら、その操作でも切り替える。ダークの設定がないアプリでも両方を書き出す（`color-scheme` を足すと、ダークでだけブラウザの既定の色が変わる）。
 - 遷移の途中の値を読まないよう、`reducedMotion: 'reduce'` にしてから書き出す。遷移の時間を書き換えている変更なら、遷移が終わるのを待つ。
 
-上のベースの worktree と作業ツリーの両方で開発サーバーを起動し（`references/browser-check.md` の「サーバーを起動する」。ポートはツリーごとに分ける）、同じスクリプトを両方に当てる。どのポートがどのツリーかは、変更した CSS を取得して確かめる（例：`curl -s <url>/src/styles.css | grep -c -- --color-on-primary` が作業ツリーでだけ 1 以上）。下は形を示す例。画面、状態、セレクタはプロジェクトに合わせて書き換える。
+上のベースの worktree と作業ツリーの両方で開発サーバーを起動し（ajimi の `references/browser-check.md` の「サーバーを起動する」。ポートはツリーごとに分ける）、同じスクリプトを両方に当てる。どのポートがどのツリーかは、変更した CSS を取得して確かめる（例：`curl -s <url>/src/styles.css | grep -c -- --color-on-primary` が作業ツリーでだけ 1 以上）。下は形を示す例。画面、状態、セレクタはプロジェクトに合わせて書き換える。
 
 ```js
 // $WORK/dump-styles.mjs  実行: timeout -k 10 300 env BASE_URL=<url> TAG=base|head node "$WORK/dump-styles.mjs"
@@ -354,7 +354,7 @@ git diff "$(cat "$WORK/round-1.tree")" "$(snap)" > "$WORK/fix-1.patch"   # 2 回
 
 作業場所の `$WORK` は作業ツリーの外にあり、一時置き場の `.dokumi/` と `.mutator/` はローカルの除外設定に入っているので、どれも記録には入らない。記録した tree はどこからも参照されないが、git が掃除するのは既定で 2 週間より後なので、検証の間は残る。
 
-差分が空なら、前の回から何も変わっていない。同じコードをもう一度検証することになるので、前の回と同じ確認を繰り返すのではなく、確認の範囲を広げる（`$WORK/checks.md` で「未確認」だった要件、前の回に作らなかった状態）。
+差分が空なら、前の回から何も変わっていない。同じコードをもう一度検証することになるので、前の回と同じ確認を繰り返すのではなく、確認の範囲を広げる（`$WORK/items.json` の `uncoveredSources` に入れた要件や、前の回に `not-reached` だった項目、前の回に作らなかった状態）。
 
 ビルドの成果物（`dist/` など）は、gitignore 済みなら残してよい。追跡対象に成果物が出るプロジェクトでは、ビルド後に元へ戻す。
 

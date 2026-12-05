@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # dokumi のスクリプト（detect-project.mjs、scan-diff.mjs、diff-styles.mjs）と、試験ケースの土台を作る setup-case.sh、
-# ajimi のスクリプト（validate.mjs、browser.mjs、runner.mjs）と setup-ajimi-case.sh の試験。一時ディレクトリに小さなリポジトリを作って実行する。
+# ajimi のスクリプト（validate.mjs、browser.mjs、runner.mjs）と setup-ajimi-case.sh、dokumi の段階 6 が ajimi を使うための土台の試験。一時ディレクトリに小さなリポジトリを作って実行する。
 # 使い方: bash eval-fixtures/script-tests.sh [scripts ディレクトリ]（省略時はこのリポジトリのスキル）
 set -u
 SK=$(cd "${1:-$(dirname "$0")/../.claude/skills/dokumi/scripts}" && pwd) || exit 2
@@ -219,6 +219,18 @@ ln -s "$REPO/.claude/skills/ajimi" "$A/ajimi-link"
 ok "ajimi validate: シンボリックリンクを通るパスで呼んでも、何もせずに終わらない" "$(node "$A/ajimi-link/scripts/validate.mjs" summary "$AS/items.json" | grep -c '"ok": true')" 1
 ok "ajimi browser: シンボリックリンクを通るパスで呼んでも、使い方の誤りを返す" "$(node "$A/ajimi-link/scripts/browser.mjs" >/dev/null 2>&1; echo $?)" 2
 
+# dokumi の段階 6 は ajimi を使う。dokumi から相対パス（../ajimi）で ajimi のスクリプトが見えること
+ok "dokumi: スキルのディレクトリの隣に ajimi がある（段階 6 が読む ../ajimi）" "$(cd "$SK/../../ajimi" 2>/dev/null && test -f SKILL.md && test -f scripts/runner.mjs && test -f scripts/axe-scan.mjs && echo found)" found
+ok "dokumi: axe の手順とスクリプトは ajimi に移した（dokumi に残っていない）" "$(ls "$SK/axe-scan.mjs" "$SK/../references/axe.md" 2>/dev/null | wc -l | tr -d ' ')" 0
+# dokumi の試験ケースの、前の回の items.json と result.json（ajimi の形式）。place-files.sh と同じくハッシュと作業場所を埋めて確かめる
+P="$REPO/.claude/skills/dokumi/evals/classifies-recheck-failure-after-fix"; PW="$W/prior-work"; mkdir -p "$PW/runs/round1-head"
+cp "$P/prior/requirements.md" "$PW/"
+sed "s|@REQ_HASH@|$(node "$AJ/validate.mjs" hash "$PW/requirements.md")|" "$P/prior/items.json" > "$PW/items.json"
+sed -e "s|@ITEMS_HASH@|$(node "$AJ/validate.mjs" hash "$PW/items.json")|" -e "s|@WORK@|$PW|g" "$P/prior/runs/round1-head/result.json" > "$PW/runs/round1-head/result.json"
+ok "dokumi prior: 前の回の items.json は ajimi のスキーマに合い、要件の番号（R1、R2）を項目の source に持つ" "$(vcode items "$PW/items.json") $(node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1]));console.log(d.items.map(i=>i.origin+":"+i.source.section).join(","))' "$PW/items.json")" "0 dokumi:R1,dokumi:R2"
+ok "dokumi prior: 前の回の result.json は ajimi のスキーマと項目の一覧に合う（R2 の見出しが h3 で不合格）" "$(vcode result "$PW/runs/round1-head/result.json" --items "$PW/items.json") $(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1]));console.log(r.results.map(x=>x.itemId+":"+x.status).join(","))' "$PW/runs/round1-head/result.json")" "0 T-001:pass,T-002:fail,T-001:pass,T-002:fail"
+ok "dokumi prior: 前の回の確認スクリプトは ajimi の runner.mjs の上で書き、見出しをタグとクラス名で探す" "$(grep -c "AJIMI}/scripts/runner.mjs\|locator('h3.notice-title')" "$P/prior/browser-check.mjs") $(node --check "$P/prior/browser-check.mjs" && echo syntax)" "2 syntax"
+
 # ajimi: 見本のアプリ（eval-fixtures/ajimi-app）に、ブラウザを起動して見本の確認スクリプトを流す。Playwright と Chromium があるときだけ。
 if node -e "const p=require('playwright');process.exit(require('fs').existsSync(p.chromium.executablePath())?0:1)" 2>/dev/null; then
   PORT=$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
@@ -256,6 +268,10 @@ if node -e "const p=require('playwright');process.exit(require('fs').existsSync(
   ok "ajimi runner: 同じ runId の結果は上書きせず、終了コード 2" "$(runcheck R all)" 2
   (cd "$FX/ajimi-app" && WORK="$A" BASE_URL="http://127.0.0.1:$PORT" AJIMI="$REPO/.claude/skills/ajimi" RUN_ID=noscope node "$AS/browser-check.mjs" >/dev/null 2>&1); code=$?
   ok "ajimi runner: SCOPE がなければ流さず、終了コード 2" "$code $(test -e "$A/runs/noscope" && echo made)" "2 "
+  # dokumi から使うとき: スクリーンショットを作業場所の直下の shots/ に置く（SHOTS_DIR）。回をまたいでぶつからないよう、名前の先頭に runId が付く
+  (cd "$FX/ajimi-app" && WORK="$A" SCOPE=R SHOTS_DIR="$A/shots" BASE_URL="http://127.0.0.1:$PORT" AJIMI="$REPO/.claude/skills/ajimi" RUN_ID=shared timeout 120 node "$AS/browser-check.mjs" >/dev/null 2>&1)
+  ok "ajimi runner SHOTS_DIR: スクリーンショットを渡した場所に、runId を先頭に付けて置く" "$(ls "$A/shots" | tr '\n' ' ')$(test -e "$A/runs/shared/shots" && echo inside)" "shared-T-001-desktop-list.png "
+  ok "ajimi runner SHOTS_DIR: 証跡のパスは result.json からの相対パスで、スキーマと項目の一覧に合う" "$(rq shared 'r.results.flatMap(x=>x.evidence).filter(e=>e.type==="screenshot").map(e=>e.path).join(",")') $(vcode result "$A/runs/shared/result.json" --items "$A/items.json")" "../../shots/shared-T-001-desktop-list.png 0"
   jmod "$A/runs/r-only/result.json" 'd.results.find(x=>x.itemId==="T-003").status="pass"' "$A/runs/r-only/bad-pass.json"
   ok "ajimi validate: 範囲外の項目を pass にした結果は合わない" "$(vcode result "$A/runs/r-only/bad-pass.json" --items "$A/items.json")" 1
   jmod "$A/runs/all/result.json" 'd.driver={name:"chrome-devtools-mcp",version:"1.11.0"};d.guard="enforced";d.scope={crud:["R"],external:false}' "$A/runs/all/bad-mcp.json"

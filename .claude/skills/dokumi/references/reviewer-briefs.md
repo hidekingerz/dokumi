@@ -42,7 +42,7 @@
 - 問題が見つからなければ「検証済みの指摘なし」と書く。それは正当な結果です。
 
 開発サーバーを起動する・確かめるとき:
-- 起動は <browser-check.md の絶対パス> の「2. サーバーを起動する」に従い、PID を PID ファイルに書く。
+- 起動は <ajimi の references/browser-check.md の絶対パス> の「2. サーバーを起動する」に従い、PID を PID ファイルに書く。
 - 動いているかは、PID ファイルの PID への `kill -0` か、`curl -sf <url>` の成否だけで確かめる。
 - `ps` の e オプション（`ps eww` など）、`pgrep -fl`、`pgrep -a`、`/proc/<pid>/environ`、
   `/proc/<pid>/cmdline` は使わない。コマンドラインや環境変数に秘密の値（アクセストークンなど）が
