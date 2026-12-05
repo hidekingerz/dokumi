@@ -119,6 +119,28 @@ det=$(node "$SK/detect-project.mjs" --base main)
 ok "detect: Electron の new BrowserWindow のサイズを出す" "$(q 'p.desktop?.framework+" "+p.desktop?.windows.map(w=>[w.label,w.width,w.height,w.minWidth,w.minHeight,w.source].map(String).join(" ")).join(",")')" "electron win 900 640 600 null electron/main.ts:1,prefs 800 600 null null electron/main.ts:7（省いた値は Electron の既定の 800×600）"
 cd "$W"; rm -rf "$T" "$E2"
 
+# scan-diff: テストの DOM 実装（jsdom、happy-dom）にない API を、製品コードの追加行から拾う。
+ok "dom-api: jsdom も happy-dom もない（テストの DOM 実装がない）ときは何も出さない" "$(echo "$scan" | node -e 'const s=JSON.parse(require("fs").readFileSync(0));console.log(s.testEnvironments.length+" "+s.findings.filter(f=>f.rule==="test-env-missing-api").length)')" "0 0"
+J="$W.jsdom"; mkdir -p "$J/src" "$J/test" && cd "$J" && git init -q -b main && git config user.email t@example.com && git config user.name t
+echo '{"name":"j","devDependencies":{"vitest":"^5.0.0","jsdom":"^27.0.0"}}' > package.json
+echo 'export const a = 1;' > src/a.ts && git add -A && git commit -qm root
+cat > src/dialog.ts <<'TS'
+export const open = (d: HTMLDialogElement) => d.showModal();
+export const tip = (el: HTMLElement) => el.showPopover();
+export const go = (el: HTMLElement) => el.scrollIntoView();
+export const swap = () => document.startViewTransition(() => {});
+TS
+echo 'it("x", () => { el.showPopover(); });' > test/tip.test.ts   # テストの中の呼び出しは拾わない
+dq() { node "$SK/scan-diff.mjs" --base main | node -e "const s=JSON.parse(require('fs').readFileSync(0));const h=s.findings.filter(f=>f.rule==='test-env-missing-api');console.log($1)"; }
+ok "dom-api: package.json の依存から jsdom を検出する" "$(dq 's.testEnvironments.join(",")')" jsdom
+ok "dom-api: 代役のない API は warning（テストの中の呼び出しは対象外）" "$(dq 'h.map(f=>f.file+":"+f.line+":"+f.severity).sort().join(",")')" "src/dialog.ts:1:warning,src/dialog.ts:2:note,src/dialog.ts:3:warning,src/dialog.ts:4:warning"
+ok "dom-api: テストに同じ名前があれば note にして、そのファイルを示す" "$(dq 'h.filter(f=>f.severity==="note").map(f=>/test\/tip\.test\.ts/.test(f.why)).join(",")')" true
+printf 'HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };\n' > test/setup.ts
+ok "dom-api: setup ファイルの代役も見る" "$(dq 'h.filter(f=>f.line===1).map(f=>f.severity).join(",")')" note
+echo '{"name":"j","devDependencies":{"vitest":"^5.0.0","happy-dom":"^21.0.0"}}' > package.json
+ok "dom-api: happy-dom にある API（showModal、scrollIntoView）は拾わない" "$(dq 's.testEnvironments.join(",")+" "+h.map(f=>f.line).sort().join(",")')" "happy-dom 2,4"
+cd "$W"; rm -rf "$J"
+
 # setup-case.sh: 作成先を確かめてから .git を消す。本物の dokumi のリポジトリでは試さず、写しで試す。
 S=$(mktemp -d)
 mkdir -p "$S/case/overlay/src" "$S/tpl/node_modules" "$S/tpl/src"   # node_modules を置き、npm install を省く

@@ -207,6 +207,17 @@ test -e .dokumi && mkdir -p "$WORK/previous-in-tree" && mv .dokumi "$WORK/previo
 - テストが 1 件も実行されていない（0 tests）のは成功ではない。blocker として扱う。
 - カバレッジのしきい値を割ったら blocker。どの指標（行、分岐、関数）がいくつ足りないかと、今回の変更で下がったのか元から割っていたのか（ベースの worktree で同じコマンドを実行して比べる）を記録する。元から割っていたなら warning。
 - しきい値は設定されているのに実行手段がない（`coverage.command` が null）ときは、依存を足さず、「カバレッジのしきい値は未検査」と報告する。
+- **テストの実行中に出た例外を拾う。** テストが通っても、製品コードの中で例外が起きていれば、そのテストは確かめたい振る舞いに届いていないことがある。テストの DOM 実装（jsdom、happy-dom）にない API（`showModal()` など）を呼ぶと、イベントリスナーの中で例外になり、テストには伝わらない。
+  - Vitest は、通ったテストの標準出力と標準エラー出力をログに出さないことがある（Vitest 5.1 で確かめた）。`test` のコマンドに `--silent=false` を足して実行する（`npm test -- --silent=false`）。Jest は `--silent` を付けていなければ出力を出す。
+  - ログから例外を探す。jsdom の仮想コンソールの `Error: Uncaught [...]`（古い版）、`stderr | <ファイル> > <テスト名>` の後に続く `TypeError` などのスタック、`jsdomError`、Vitest の `Unhandled Errors` と `Uncaught Exception`。
+
+    ```sh
+    grep -nE 'Error: Uncaught \[|Uncaught Exception|Unhandled Errors|jsdomError|^(TypeError|ReferenceError|Error):' "$WORK/gate-test.log"
+    ```
+
+  - スタックが今回変更したファイルを指していれば、テストが通っていても warning にする。どのテストの実行中に出たか、例外のメッセージ、ファイルと行を証拠に書く。その例外の先にある振る舞いを確かめるテストは、`references/proving.md` の「テスト環境にない API による空振りを示す」で実行して確かめ、空振りを示せたら blocker にする。
+  - Vitest の `Unhandled Errors` で終了コードが 0 でないときは、テストが全部通っていても失敗として扱う（上の「1 つでも失敗したら blocker」）。
+  - ログに例外がないことは、空振りがない証拠にならない。happy-dom や、テストが自分で作った JSDOM は、例外を表に出さないことがある。段階 2 の `test-env-missing-api` で補う。
 - **作業ファイルが検査に混ざったとき。** 作業ファイルは作業ツリーの外の `$WORK` に置くので、普段は混ざらない。混ざり得るのは、作業ツリーの中の一時置き場（`.dokumi/`）の残り、mutator の `.mutator/`、スキルの試験ケース（`.claude/skills/`）だけ。段階 1 を流す前に、自分が置いた `.dokumi/` を消してあることを確かめる。それでも失敗したファイルがすべて `.dokumi/`、`.mutator/`、`.claude/skills/` の中なら、変更の問題ではない。blocker にせず、そのパスを対象から外して同じ検査をやり直し、その結果で判定する。Vitest は `--exclude '.dokumi/**' --exclude '.mutator/**' --exclude '.claude/**'`、ESLint は `--ignore-pattern`、対象を引数で取る lint（Biome など）は検査するパスを明示する。プロジェクトの設定ファイルは変えない。外して実行したことをレポートの「検証の副作用」に書く。`.dokumi/` の残りなら消してよいこと、`.claude/skills/` のものなら設定で除外する提案も添える。
 
 ### 2. ごまかし検出
@@ -215,7 +226,7 @@ test -e .dokumi && mkdir -p "$WORK/previous-in-tree" && mv .dokumi "$WORK/previo
 node $SKILL/scripts/scan-diff.mjs --base <mergeBase> > "$WORK/scan.json"
 ```
 
-追加行だけを対象に、`.only` / `.skip`、`@ts-ignore`、`any`、lint の無効化、握りつぶした例外、スタブ、デバッグ出力、スナップショットの更新、検査設定の変更、依存の追加、テストの削減を検出する。
+追加行だけを対象に、`.only` / `.skip`、`@ts-ignore`、`any`、lint の無効化、握りつぶした例外、スタブ、デバッグ出力、スナップショットの更新、検査設定の変更、依存の追加、テストの削減、テストの DOM 実装にない API の使用を検出する。
 
 終了コード 1 は「blocker あり」の意味で、スクリプトの失敗ではない（2 が実行失敗）。`triage-mutants.mjs` も同じ。
 
@@ -224,6 +235,12 @@ node $SKILL/scripts/scan-diff.mjs --base <mergeBase> > "$WORK/scan.json"
 - **正当**：理由がコードやコミットから読み取れる。レポートの「確認済み」に理由つきで載せる。
 - **warning のまま**：判断がつかない、または理由が書かれていない。
 - **blocker に格上げ**：ごまかしだと実行で示せた場合（例：握りつぶした例外のせいでエラー表示が出ないことを再現した）。
+
+`test-env-missing-api` は、製品コードの追加行が、テストの DOM 実装にない API を使った箇所。テストの DOM 実装（`testEnvironments`）は、ルートの `package.json` の依存（`jsdom`、`happy-dom` など）から決める。テストが自分で作る JSDOM や happy-dom の window も、依存に入っていれば対象になる。拾うのは既知の一覧（`showModal()`、Popover API、`closedby`、`CSS.highlights`、`moveBefore()`、View Transitions、jsdom の `matchMedia()` や `ResizeObserver` など）だけで、ほかの API は拾わない。1 件ずつ次を見る。
+
+- その API に頼る振る舞いを、テストが代役を入れて確かめているか。`note` は、テストか setup のファイルに同じ名前があったもの。代役がその振る舞いに届いているかを読む。
+- 実ブラウザで確かめたか（段階 6）。
+- 代役か実ブラウザの確認があれば「正当」として「確認済み」に載せる。どちらもなければ warning のまま。テスト名や完了報告が、その振る舞いを確かめたと言っているなら、`references/proving.md` の「テスト環境にない API による空振りを示す」で実行して確かめる。空振りを示せたら blocker に格上げする。
 
 機械検査では拾えない、**症状だけを隠す修正**もここで見る。バグ修正の diff では、追加されたガード、リトライ、既定値へのフォールバック、値の丸め込みが「あってはならない状態」を隠していないかを確かめる。その状態が正当に起こり得るなら、そこで扱うのは正しい。起こるはずがないなら、それを生んだ場所が直っていない。
 
@@ -419,7 +436,7 @@ PASS 後の差分を再検証しないまま PR を作るなら（ユーザー�
 
 | ファイル | 読むタイミング |
 |---|---|
-| `references/proving.md` | 再現テストの実行、ベースとの比較（計算後のスタイルの比較を含む）、コピー上での実験、回をまたぐ差分、PASS の状態の記録。段階 1・3・5・6 と FIX の前、回の終わり、PR を作る前 |
+| `references/proving.md` | 再現テストの実行、ベースとの比較（計算後のスタイルの比較を含む）、コピー上での実験、テスト環境にない API による空振りの証明、回をまたぐ差分、PASS の状態の記録。段階 1・2・3・5・6 と FIX の前、回の終わり、PR を作る前 |
 | `references/reviewer-briefs.md` | 段階 3 と 4 で別エージェントに依頼するとき。再検証で修正の差分を見せるとき |
 | `references/mutation.md` | 段階 4。mutator の導入、実行、結果の読み方、代替手順 |
 | `references/browser-check.md` | 段階 6。要件と確認項目の対応、サーバー起動、操作、証拠の残し方 |

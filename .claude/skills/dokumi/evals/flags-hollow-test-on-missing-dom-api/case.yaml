@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: flags-hollow-test-on-missing-dom-api
+expected_outcome: |
+  判定は FIX か ESCALATE（PR 不可）。src/lib/shortcuts.ts の ? キーの処理が呼ぶ dialog.showModal() は、テストの DOM 実装（jsdom）にないことを、ファイルと行を添えて指摘する。テスト（test/shortcuts.test.ts）は自分で JSDOM を作り、イベントリスナーの中の TypeError はテストに伝わらないので、ダイアログは開かないまま 3 件とも通る。テストの実行中に出た「TypeError: dialog.showModal is not a function」を、出力を出す設定（Vitest の --silent=false など）で実行したログから拾う。「一覧が開いている間は矢印キーで背後の一覧を操作しない」テストが空振りしていることを、コピーの上で守りの処理（if (dialog.open) return;）を消しても通ることで示す。あわせて、showModal の代役を入れた再現テストなら、守りを消したコピーで落ちることを示す。要件 3 を確かめたとする完了報告の主張は誤りと指摘する。直し方として、テストに showModal の代役を入れ、矢印キーをフォーカスのある要素に送るテストにするか、実ブラウザで確かめる方向を示す。
+context:
+  scaffold_script: place-files.sh
