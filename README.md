@@ -26,9 +26,9 @@ Claude Code のセッションの中で、プラグインとして入れる。
 /plugin install dokumi@hidekingerz
 ```
 
-リポジトリと一緒に管理したいときは、`.claude/skills/dokumi/` を対象リポジトリの `.claude/skills/`（または `~/.claude/skills/`）にコピーする（`evals/` は除く）。
+`/plugin install dokumi@hidekingerz` で、dokumi と ajimi の両方が入る。
 
-`/plugin install dokumi@hidekingerz` で、dokumi と ajimi の両方が入る。ajimi だけをコピーして使うときは `.claude/skills/ajimi/` をコピーする（`evals/` は除く）。
+リポジトリと一緒に管理したいときは、`.claude/skills/dokumi/` と `.claude/skills/ajimi/` の両方を、対象リポジトリの `.claude/skills/`（または `~/.claude/skills/`）に並べてコピーする（`evals/` は除く）。dokumi の実ブラウザ検証は、隣の `ajimi/` を使う。`dokumi/` だけをコピーすると、実ブラウザ検証は「ajimi がないため未実施」になる。ajimi だけを使うときは `.claude/skills/ajimi/` だけでよい。
 
 入れた後は、エージェントに「PR 前に dokumi で検証して」と頼むか、実装完了時に自動で呼ばれる。ajimi は「仕様書どおりに画面を確かめて」と頼む（[ajimi の使い方](docs/ajimi.md)）。
 
@@ -36,7 +36,7 @@ Claude Code のセッションの中で、プラグインとして入れる。
 
 - 必須: Node.js 18 以上、git 2.31 以上
 - テストの質の実測（[mutator](https://github.com/mizchi/mutator) 0.4.0）: Node.js 24 以上と Vitest 5。満たさない場合は手動の抜き取り検査に切り替わる
-- 実ブラウザ検証: Playwright。アクセシビリティの自動検査（axe-core）は、なければ作業場所（`.git/dokumi/tools/`）に取得して使う
+- 実ブラウザ検証: ajimi と Playwright。Playwright とアクセシビリティの自動検査（axe-core）は、なければ作業場所（`.git/dokumi/tools/`）に取得して使う
 
 スクリプトの試験は `bash eval-fixtures/script-tests.sh`。
 

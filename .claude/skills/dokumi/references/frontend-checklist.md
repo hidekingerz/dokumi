@@ -25,7 +25,7 @@ AI が書いた UI は、データが揃った正常系だけが作り込まれ�
 - **状態の通知**：エラーや非同期の結果が、視覚以外でも伝わるか（`aria-live`、`aria-invalid`、`aria-describedby`）。
 - **色**：情報を色だけで伝えていないか。コントラストは十分か。
 - **動き**：`prefers-reduced-motion` を尊重しているか（アニメーションを足した場合）。
-- **文字の拡大**：ユーザーが文字を大きくしても読めるか（WCAG 1.4.4）。段階 6 でルートの文字サイズを 200% にして、今回足した・変えた文字が実際に大きくなるか、切れ・重なり・はみ出しが出ないかを測る（`references/browser-check.md` の「確かめる項目」）。大きくならないのは `px` で固定しているためで、`rem` / `em` にする提案を添える。入力欄の `font-size` が 16px 未満だと、iOS Safari はフォーカス時に画面を拡大する。見た目の印象ではなく、測った値とスクリーンショットで書く。
+- **文字の拡大**：ユーザーが文字を大きくしても読めるか（WCAG 1.4.4）。段階 6 でルートの文字サイズを 200% にして、今回足した・変えた文字が実際に大きくなるか、切れ・重なり・はみ出しが出ないかを測る（`references/browser-check.md` の「変更に合わせて足す確認」）。大きくならないのは `px` で固定しているためで、`rem` / `em` にする提案を添える。入力欄の `font-size` が 16px 未満だと、iOS Safari はフォーカス時に画面を拡大する。見た目の印象ではなく、測った値とスクリーンショットで書く。
 
 ## 日本語入力（IME）
 
@@ -43,7 +43,7 @@ AI が書いた UI は、データが揃った正常系だけが作り込まれ�
 3. **対象外を除く。** フォームの `submit` に任せている場合（`<form onSubmit>` と、入力欄での Enter による送信）は対象外。ブラウザは変換中の Enter で送信しない。
 4. **再現する。** 読んで気づいただけで終えない。
    - 単体テスト：happy-dom と JSDOM では、`new KeyboardEvent('keydown', { key: 'Enter', isComposing: true })` で変換中の Enter を作れる。Testing Library なら `fireEvent.keyDown(input, { key: 'Enter', isComposing: true })`。`dispatchEvent` で直接送ると React の状態の更新が `act` の外になり、直後のアサーションが古い表示を読む。`fireEvent` を使うか `act` で包む。`userEvent.type` の `{Enter}` は変換中の状態を作らない。テストはコピーの上で書く（`references/proving.md` の「再現テストを書いて実行する」）。
-   - 実ブラウザ：Chromium の CDP で変換中の状態を作る（`references/browser-check.md` の「日本語入力の変換中の Enter を再現する」）。
+   - 実ブラウザ：Chromium の CDP で変換中の状態を作る（ajimi の `references/browser-check.md` の「日本語入力の変換中の Enter を再現する」。dokumi の `references/browser-check.md` の「変更に合わせて足す確認」から使う）。
 
 変換中の Enter で決定されることを単体テストか実ブラウザで再現できたら、利用者が日本語などの IME で入力するアプリでは blocker（要件の操作が、その入力では期待どおりに動かない）。要件、README、画面の文言から、IME で入力する利用者がいるかを判断する。分からなければ warning にする。読んで気づいただけで再現していなければ warning。直し方として、変換中の Enter を除く条件を足すか、フォームの `submit` に任せる方向を示す。
 
@@ -62,7 +62,7 @@ AI は新しい CSS や Web API を、対応状況を確かめずに使うこと
 2. **Baseline の状況を調べる。** [web-features](https://github.com/web-platform-dx/web-features) のデータを、axe と同じくプロジェクトの外に取得して読む（`npm install --prefix "$WORK/tools" web-features`。`package.json` は変わらない）。`features[<id>].status.baseline` が `"high"` なら Widely available、`"low"` なら Newly available、`false` なら Baseline に入っていない。機能と id の対応は、各機能の `compat_features`（`css.properties.anchor-name` の形の文字列の配列）に、使った機能が含まれるものを探して引く。取得できなければ MDN の互換性表を読み、出どころをレポートに書く。
 3. **Widely available でない機能には、代替手段があるか確かめる。** `@supports`、機能の有無の判定（`'popover' in HTMLElement.prototype` など）、ポリフィル。代替手段があれば「確認済み」に載せる。
 4. **代替手段がなければ、プロジェクトが対応するブラウザを確かめる。** `package.json` の `browserslist`、`.browserslistrc`、README や設定に書かれた対応ブラウザ。
-   - 決まっていて、その機能が使えないブラウザが含まれる → 段階 6 で、そのブラウザのエンジンで同じ確認項目を走らせる（`references/browser-check.md` の「確かめる項目」）。要件の操作が壊れるのを再現できたら blocker。再現しなければ（使えなくても見た目が少し変わるだけ、など）warning。
+   - 決まっていて、その機能が使えないブラウザが含まれる → 段階 6 で、そのブラウザのエンジンで同じ確認項目を走らせる（`references/browser-check.md` の「変更に合わせて足す確認」）。要件の操作が壊れるのを再現できたら blocker。再現しなければ（使えなくても見た目が少し変わるだけ、など）warning。
    - 決まっていない → Baseline の状況を証拠に warning。対応ブラウザを決めておく提案を添える。
 
 Baseline の状況だけで blocker にしない。対応するブラウザで実際に壊れると示せたときだけ止める。

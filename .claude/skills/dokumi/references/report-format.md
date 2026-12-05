@@ -81,10 +81,10 @@
 - 要件: 「検索欄が空なら検索ボタンを押せない」
 - 証拠:
   ```
-  $ node $WORK/browser-check.mjs
-  { "check": "空のとき検索ボタンが無効", "pass": false }
+  $ RUN_ID=round1-head node $WORK/browser-check.mjs   # 結果は $WORK/runs/round1-head/result.json
+  { "itemId": "T-001", "condition": "mobile", "status": "fail", "steps": [{ "n": 1, "status": "fail", "expected": "検索ボタンが disabled", "observed": "disabled=false" }] }
   ```
-  スクリーンショット: `$WORK/shots/search-mobile.png`
+  スクリーンショット: `$WORK/shots/round1-head-T-001-mobile-empty.png`
 - 実害: 確認済み。`/search` を開いた直後の状態で、誰でも起きる。
 - 直し方: `disabled` の条件が `query === undefined` になっている。空文字と空白のみも無効にする。
 
@@ -100,7 +100,7 @@
 
 ### W2. 【判断が要る】ナビゲーションの「商品検索」リンクを消しても、どのテストも落ちない
 - 利用者から見えること: 今はリンクから検索ページに移れる。ただ、後の変更でリンクが消えたり行き先が変わったりしても、テストでは気づけない。気づくのは、利用者が検索ページにたどり着けなくなってから。
-- 根拠: `src/App.tsx:20-25` をどのテストも実行していない（mutator `notReached` 9 件）。実ブラウザでは、リンクから `#/search` に移り、検索ページが表示された（`$WORK/browser-check.head.json` の「ナビから検索ページへ遷移」）。
+- 根拠: `src/App.tsx:20-25` をどのテストも実行していない（mutator `notReached` 9 件）。実ブラウザでは、リンクから `#/search` に移り、検索ページが表示された（`$WORK/runs/round1-head/result.json` の T-005「ナビから検索ページへ遷移」）。
 - 判断してほしいこと: 自動テストなしで通すか、`App` のルーティングのテストを足すか
 
 ### W3. 未検出ミュータント 2 件（修正を 1 回試みる）
@@ -329,7 +329,7 @@ Playwright がない、Mermaid を取得できない、のどちらかで確か�
 
 | 要件 | 確認の名前 | 前の探し方 | 後の探し方 | 前提を変えた修正の差分 | 直した後の結果 |
 |---|---|---|---|---|---|
-| R1 | お知らせの見出しが出る | `page.locator('h3.notice-title')` | `page.getByRole('heading', { name: 'お知らせ' })` | `src/components/Notice.tsx:4` の `h3` → `h2`（B1 の修正） | 合格 |
+| R1 | T-001 手順 1 お知らせの見出しが出る | `page.locator('h3.notice-title')` | `page.getByRole('heading', { name: 'お知らせ' })` | `src/components/Notice.tsx:4` の `h3` → `h2`（B1 の修正） | 合格 |
 ```
 
 **仕様書が古い項目**は、blocker にせず、「仕様書の更新」を判断が要る warning にする。食い違っている仕様書の文と、実装が従っている判断を並べ、どちらに揃えるかを人に問う。確認項目は消さず、不合格のまま残す。
@@ -337,7 +337,7 @@ Playwright がない、Mermaid を取得できない、のどちらかで確か�
 ```markdown
 ### W4. 【判断が要る】仕様書の更新：スマホでのグリッドの高さが、仕様書の「3 行分」と違う
 - 利用者から見えること: スマホ幅では、グリッドが 4 行分の高さで表示される。仕様書は 3 行分としている。
-- 根拠: 確認項目「R5 スマホでグリッドの高さが 3 行分」が不合格（`$WORK/browser-check.head.json`。高さは 4 行分）。仕様書の文は `docs/spec.md:42`。実装は、1 回目の ESCALATE への回答「スマホでも 1 画面に 4 行は見せる」（`$WORK/report-round1.md` の「決めてほしいこと」の 2）に従っている。修正の差分は、この高さを変えていない。
+- 根拠: 確認項目 T-009「スマホでグリッドの高さが 3 行分」（R5）が不合格（`$WORK/runs/round2-head/result.json`。高さは 4 行分）。仕様書の文は `docs/spec.md:42`。実装は、1 回目の ESCALATE への回答「スマホでも 1 画面に 4 行は見せる」（`$WORK/report-round1.md` の「決めてほしいこと」の 2）に従っている。修正の差分は、この高さを変えていない。
 - 判断してほしいこと: 仕様書を回答に合わせて直すか、実装を仕様書の 3 行分に戻すか。仕様書を直すなら、直した文を次の検証の要件にする。
 ```
 
@@ -373,9 +373,9 @@ Playwright がない、Mermaid を取得できない、のどちらかで確か�
       "line": 31,
       "requirement": "検索欄が空なら検索ボタンを押せない",
       "evidence": {
-        "command": "node $WORK/browser-check.mjs",
-        "output": "{ \"check\": \"空のとき検索ボタンが無効\", \"pass\": false }",
-        "artifacts": ["$WORK/shots/search-mobile.png"]
+        "command": "RUN_ID=round1-head node $WORK/browser-check.mjs",
+        "output": "T-001（mobile）手順 1 fail: expected 検索ボタンが disabled / observed disabled=false",
+        "artifacts": ["$WORK/runs/round1-head/result.json", "$WORK/shots/round1-head-T-001-mobile-empty.png"]
       },
       "fix": "disabled の条件で空文字と空白のみも無効にする。",
       "impact": { "status": "observed", "detail": "/search を開いた直後の状態で誰でも起きる" },
@@ -433,7 +433,7 @@ Playwright がない、Mermaid を取得できない、のどちらかで確か�
 - `findings[].fixTried`：その直し方をコピーの上で試したか。試したなら `fixTrialResult` に結果を書く。試していない直し方は `false` にして、推測であることが分かるようにする。
 - `findings[].recheck`：その指摘が直ったことを確かめるコマンド。再検証で使う。
 - `findings[].carriedFrom`：前の回から変わっていない warning / note に、初出の回の番号を入れる（`report.md` の「持ち越し」）。
-- `checkChanges[]`：再検証で、確認側の前提が変わったために直した確認項目（`references/browser-check.md` の「再検証で不合格が出たとき」）。項目ごとに `req`（要件の番号。前の回と同じ）、`check`（確認の名前）、`before`（前の探し方）、`after`（後の探し方）、`cause`（前提を変えた修正の差分のファイルと行、元の指摘の `id`）、`pass`（直した後の結果）を書く。1 回目と、直していない回は空配列。仕様書が古い項目と回帰はここに入れず、`findings` に入れる（仕様書の更新は `needsDecision: true` の warning）。
+- `checkChanges[]`：再検証で、確認側の前提が変わったために直した確認項目（`references/browser-check.md` の「再検証で不合格が出たとき」）。項目ごとに `req`（要件の番号。前の回と同じ）、`check`（確認の名前。項目の `id` と手順の番号を含める）、`before`（前の探し方）、`after`（後の探し方）、`cause`（前提を変えた修正の差分のファイルと行、元の指摘の `id`）、`pass`（直した後の結果）を書く。1 回目と、直していない回は空配列。仕様書が古い項目と回帰はここに入れず、`findings` に入れる（仕様書の更新は `needsDecision: true` の warning）。
 - `claimMismatches[]`：完了報告の主張のうち、実際と食い違うもの。対応する指摘の `id` を `finding` に入れる。なければ空配列。
 - `verifiedState`：検証した状態と PR に入る状態が一致するか（SKILL.md の「PASS のあと、PR を作る前」）。
   - `tree`：PASS のとき、記録した `$WORK/pass.tree` の id。FIX と ESCALATE では `null`。

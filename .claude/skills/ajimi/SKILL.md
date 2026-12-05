@@ -38,6 +38,7 @@ PR を出してよいかの判定（PASS / FIX / ESCALATE）と、指摘の重�
 
 | 場合 | 場所 |
 |---|---|
+| dokumi の段階 6 から使われた | dokumi の作業場所（`$WORK`）をそのまま使う。スクリーンショットは `SHOTS_DIR=$WORK/shots` で `$WORK/shots/` に置く |
 | 利用者が場所を指定した | その場所 |
 | 指定がなく、カレントディレクトリが git のリポジトリの中 | `$(git rev-parse --path-format=absolute --git-path ajimi)`（`.git` の中。作業ツリーの外） |
 | 指定がなく、リポジトリの外 | カレントディレクトリの `ajimi/`。作る前に、その場所を利用者に伝える |

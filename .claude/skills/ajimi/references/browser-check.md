@@ -179,7 +179,7 @@ await run({
 | `page` | 項目ごとに新しく開いたタブ。条件の幅と高さ、テーマが付いている |
 | `act(n, 操作, 対象, fn)` | 手順 n の操作。`fn` の間に出た通信を `actions[]` に記録し、通信から CRUD を付ける。止めた通信は、この手順のものとして `blockedRequests` に残る |
 | `step(n, 合否, 見えたもの)` | 手順 n の判定。見えたもの（文字、件数、測った値）を必ず渡す。`observed` に残る |
-| `shot(名前, options)` | スクリーンショット。`runs/<runId>/shots/` に保存し、証跡に足す。既定は `fullPage: true` |
+| `shot(名前, options)` | スクリーンショット。`runs/<runId>/shots/` に保存し、証跡に足す。既定は `fullPage: true`。環境変数 `SHOTS_DIR` を渡すと、そこに保存する（dokumi から呼ばれたときは `$WORK/shots`）。`runs/<runId>/` の外に置くときは、ファイル名の先頭に `runId` が付く |
 | `save(種類, 名前, 値, 注記)` | 測った値、DOM、コンソールの出力などを証跡として保存する。種類は `measurement`、`dom`、`console`、`network` |
 | `axe(状態の名前)` | axe による検査（`references/axe.md`）。結果を `runs/<runId>/axe/` に保存する |
 | `finding({ kind, summary, evidence })` | 項目の手順の外で気づいたことを `findings[]` に残す |

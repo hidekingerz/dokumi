@@ -17,7 +17,9 @@
 //   });
 //
 // 環境変数: WORK（作業場所。必須）、SCOPE（その回の範囲。例: R、R,C、R,C,U,D。外への影響を入れるなら末尾に +external。必須）、
-//           RUN_ID（省略時は日時）、SECTION_MS（項目ごとの上限。既定 60000）、STEP_MS（ブラウザへの 1 回の命令の上限。既定 5000）。
+//           RUN_ID（省略時は日時）、SECTION_MS（項目ごとの上限。既定 60000）、STEP_MS（ブラウザへの 1 回の命令の上限。既定 5000）、
+//           SHOTS_DIR（スクリーンショットの置き場所。既定は runs/<runId>/shots。dokumi から呼ぶときは $WORK/shots。
+//           runs/<runId>/ の外に置くときは、回をまたいで名前がぶつからないよう、ファイル名の先頭に runId を付ける）。
 // 進み具合は 1 項目 1 行で標準エラー出力に書く。標準出力には結果の要約（JSON）を書く。
 // 終了コード: 0 = 範囲内の項目がすべて合格、1 = 合格でない項目がある、2 = 実行の失敗（items.json や result.json がスキーマに合わない、など）、
 //            3 = セッションが切れた（ログインし直してもらう）、4 = ブラウザが応答しなくなった（browser.pid で止める）。
@@ -67,7 +69,10 @@ export async function run(opts) {
   const runId = opts.runId ?? process.env.RUN_ID ?? now.toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-');
   const runDir = join(work, 'runs', runId);
   if (existsSync(runDir)) fail(`同じ runId の結果がもうある: ${runDir}（前の回を上書きしない）`);
-  mkdirSync(join(runDir, 'shots'), { recursive: true });
+  const shotsDir = resolve(opts.shotsDir ?? process.env.SHOTS_DIR ?? join(runDir, 'shots'));
+  const sharedShots = relative(runDir, shotsDir).startsWith('..');
+  mkdirSync(runDir, { recursive: true });
+  mkdirSync(shotsDir, { recursive: true });
 
   const session = readSession(work);
   if (!session) fail('ブラウザが起動していない（browser.mjs start で起動する）');
@@ -185,7 +190,7 @@ export async function run(opts) {
         // 手順 n の判定。observed は実際に見えた値
         step: (stepN, pass, observed) => { current = stepN; stepResults.set(stepN, { pass: Boolean(pass), observed: text(observed) }); },
         shot: async (name, options = {}) => {
-          const file = join(runDir, 'shots', `${item.id}-${condition.name}-${name}.png`);
+          const file = join(shotsDir, `${sharedShots ? `${runId}-` : ''}${item.id}-${condition.name}-${name}.png`);
           await page.screenshot({ path: file, fullPage: true, ...options });
           r.evidence.push({ type: 'screenshot', path: relative(runDir, file) });
           return file;
