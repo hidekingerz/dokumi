@@ -17,7 +17,7 @@
 
 - [件数の数え方](#件数の数え方)
 - [重大度](#重大度)
-- [report.md](#reportmd)：構成の例、書き方、図を付けるとき、PASS のとき、ESCALATE のとき、再検証のとき
+- [report.md](#reportmd)：構成の例、書き方、図を付けるとき、PASS のとき、ESCALATE のとき、再検証のとき（確認側を直した項目、仕様書の更新）
 - [report.json](#reportjson)：例と、項目ごとの意味（`findings[]` には `severity`、`file`、`line`、`fix` が要る）
 - [ファイルに書けないとき](#ファイルに書けないとき)：最終メッセージで返す形
 - [差し戻しを受けた側（生成エージェント）の進め方](#差し戻しを受けた側生成エージェントの進め方)
@@ -319,6 +319,28 @@ Playwright がない、Mermaid を取得できない、のどちらかで確か�
 - 判断が要る warning は、人がまだ答えていなければ持ち越しにせず、本文の「判断してほしいこと」に残す。
 - 前の回の blocker は、「段階ごとの結果」の下に、解消したかどうかを 1 行ずつ書く（「B1: 解消。`recheck` が通過」）。
 
+前の回の確認スクリプトが不合格を出したら、`references/browser-check.md` の「再検証で不合格が出たとき」で、確認側の前提が変わった・仕様書が古い・回帰の 3 つに分ける。回帰は blocker として本文に書く。残りの 2 つは次のように書く。
+
+**確認側の前提が変わった項目**は、指摘にせず、件数にも入れない。「段階ごとの結果」の 6 の補足に「確認側を直した項目 1 件（R1）」のように書き、本文に次の節を置く。直した前と後で、同じ要件を確かめていることが読めるようにする。
+
+```markdown
+## 確認側を直した項目
+修正の差分が、確認項目の探す手がかりを意図して変えたため、確認スクリプトを直して流し直した。要件の番号と期待する結果は変えていない。直す前のスクリプトは `$WORK/browser-check.round1.mjs`、表は `$WORK/check-changes.md`。
+
+| 要件 | 確認の名前 | 前の探し方 | 後の探し方 | 前提を変えた修正の差分 | 直した後の結果 |
+|---|---|---|---|---|---|
+| R1 | お知らせの見出しが出る | `page.locator('h3.notice-title')` | `page.getByRole('heading', { name: 'お知らせ' })` | `src/components/Notice.tsx:4` の `h3` → `h2`（B1 の修正） | 合格 |
+```
+
+**仕様書が古い項目**は、blocker にせず、「仕様書の更新」を判断が要る warning にする。食い違っている仕様書の文と、実装が従っている判断を並べ、どちらに揃えるかを人に問う。確認項目は消さず、不合格のまま残す。
+
+```markdown
+### W4. 【判断が要る】仕様書の更新：スマホでのグリッドの高さが、仕様書の「3 行分」と違う
+- 利用者から見えること: スマホ幅では、グリッドが 4 行分の高さで表示される。仕様書は 3 行分としている。
+- 根拠: 確認項目「R5 スマホでグリッドの高さが 3 行分」が不合格（`$WORK/browser-check.head.json`。高さは 4 行分）。仕様書の文は `docs/spec.md:42`。実装は、1 回目の ESCALATE への回答「スマホでも 1 画面に 4 行は見せる」（`$WORK/report-round1.md` の「決めてほしいこと」の 2）に従っている。修正の差分は、この高さを変えていない。
+- 判断してほしいこと: 仕様書を回答に合わせて直すか、実装を仕様書の 3 行分に戻すか。仕様書を直すなら、直した文を次の検証の要件にする。
+```
+
 ## report.json
 
 ```json
@@ -390,6 +412,7 @@ Playwright がない、Mermaid を取得できない、のどちらかで確か�
   ],
   "sideEffects": [],
   "decisionsNeeded": [],
+  "checkChanges": [],
   "verifiedState": { "tree": null, "comparedWith": null, "matches": null, "recheckedFiles": [], "unverifiedFiles": [] },
   "workDirStatus": { "writable": true, "error": null, "staleFiles": [], "staleVerdict": null }
 }
@@ -410,6 +433,7 @@ Playwright がない、Mermaid を取得できない、のどちらかで確か�
 - `findings[].fixTried`：その直し方をコピーの上で試したか。試したなら `fixTrialResult` に結果を書く。試していない直し方は `false` にして、推測であることが分かるようにする。
 - `findings[].recheck`：その指摘が直ったことを確かめるコマンド。再検証で使う。
 - `findings[].carriedFrom`：前の回から変わっていない warning / note に、初出の回の番号を入れる（`report.md` の「持ち越し」）。
+- `checkChanges[]`：再検証で、確認側の前提が変わったために直した確認項目（`references/browser-check.md` の「再検証で不合格が出たとき」）。項目ごとに `req`（要件の番号。前の回と同じ）、`check`（確認の名前）、`before`（前の探し方）、`after`（後の探し方）、`cause`（前提を変えた修正の差分のファイルと行、元の指摘の `id`）、`pass`（直した後の結果）を書く。1 回目と、直していない回は空配列。仕様書が古い項目と回帰はここに入れず、`findings` に入れる（仕様書の更新は `needsDecision: true` の warning）。
 - `claimMismatches[]`：完了報告の主張のうち、実際と食い違うもの。対応する指摘の `id` を `finding` に入れる。なければ空配列。
 - `verifiedState`：検証した状態と PR に入る状態が一致するか（SKILL.md の「PASS のあと、PR を作る前」）。
   - `tree`：PASS のとき、記録した `$WORK/pass.tree` の id。FIX と ESCALATE では `null`。

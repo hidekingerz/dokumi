@@ -1,0 +1,44 @@
+{
+  "verdict": "FIX",
+  "round": 1,
+  "mode": "standard",
+  "onWarning": "report",
+  "base": { "ref": "main" },
+  "summary": { "blocker": 1, "warning": 0, "note": 0 },
+  "requirements": [
+    { "id": "R1", "text": "お知らせの見出しと本文を表示する", "status": "met", "evidence": ["browser: R1 お知らせの見出しが出る", "browser: R1 お知らせの本文が出る", "test/Notice.test.tsx"] },
+    { "id": "R2", "text": "お知らせの見出しは h2（h1 のすぐ下の階層）", "status": "violated", "evidence": ["browser: R2 お知らせの見出しが h2"], "finding": "B1" }
+  ],
+  "stages": [
+    { "id": 1, "name": "gate", "status": "pass", "detail": "typecheck, test (6), build" },
+    { "id": 6, "name": "browser", "status": "fail", "detail": "/ @ 375, 1280。$WORK/browser-check.mjs" }
+  ],
+  "findings": [
+    {
+      "id": "B1",
+      "severity": "blocker",
+      "stage": 6,
+      "title": "「お知らせ」の見出しが h3 で、h2 を飛ばしている",
+      "file": "src/components/Notice.tsx",
+      "line": 4,
+      "requirement": "「お知らせ」の見出しは、ページの見出し（h1「おすすめ」）のすぐ下の階層（h2）にする",
+      "evidence": {
+        "command": "node $WORK/browser-check.mjs",
+        "output": "{ \"req\": \"R2\", \"check\": \"お知らせの見出しが h2\", \"pass\": false, \"detail\": \"H3\" }"
+      },
+      "fix": "h3 を h2 に変える。見出しのレベルを確かめるテストを足す。",
+      "impact": { "status": "observed", "detail": "スクリーンリーダーの見出し一覧で、お知らせがおすすめの 2 段下に出る" },
+      "fixTried": true,
+      "fixTrialResult": "コピー上で h2 に変え、R2 の確認と既存テスト 6 件が通過",
+      "recheck": "node $WORK/browser-check.mjs"
+    }
+  ],
+  "acceptProposals": [],
+  "unproven": [],
+  "dropped": [],
+  "claimMismatches": [],
+  "sideEffects": [],
+  "decisionsNeeded": [],
+  "checkChanges": [],
+  "verifiedState": { "tree": null, "comparedWith": null, "matches": null, "recheckedFiles": [], "unverifiedFiles": [] }
+}
