@@ -4,6 +4,8 @@
 // 使い方: node scan-diff.mjs [--base <ref>] [--root <dir>] [--all]
 //   --all: 差分ではなく、追跡済みと未追跡の全ファイルの全行を対象にする（リポジトリ全体を検証するとき）。
 //          変更の前後を比べる検査（テストの削減、設定の変更、依存の追加）は行わない。
+// testEnvironments: ルートの package.json から決めたテストの DOM 実装（jsdom、happy-dom）。
+//          製品コードがその実装にない API を使うと、test-env-missing-api を出す。
 // 終了コード: 0 = blocker なし, 1 = blocker あり, 2 = 実行できなかった
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -83,9 +85,46 @@ const RULES = [
     why: '固定待ちやタイミング調整。不安定さの原因を隠していないか確認する。' },
 ];
 
+// テストの DOM 実装（jsdom、happy-dom）にない Web API。製品コードが使うと、テストの中では例外になるか何も起きない。
+// 例外がイベントリスナーの中で起きると、テストには伝わらず、テストはその振る舞いに届かないまま通ることがある。
+// missing は、その API がない DOM 実装（jsdom 27.4、happy-dom 21.0 で確かめた）。stub は、テスト側の代役を探す語。
+const TEST_ENV_APIS = [
+  { api: 'HTMLDialogElement.showModal()', re: /\.showModal\s*\(/, missing: ['jsdom'], stub: /\bshowModal\b/ },
+  { api: 'HTMLDialogElement.requestClose()', re: /\.requestClose\s*\(/, missing: ['jsdom', 'happy-dom'], stub: /\brequestClose\b/ },
+  { api: 'dialog の closedby', re: /\bclosed[bB]y\b/, missing: ['jsdom', 'happy-dom'], stub: /\bclosed[bB]y\b/ },
+  { api: 'Popover API', re: /\.(?:show|hide|toggle)Popover\s*\(|\bpopover[tT]arget(?:[aA]ction|Element)?\b/, missing: ['jsdom', 'happy-dom'],
+    stub: /\b(?:show|hide|toggle)Popover\b/ },
+  { api: 'CSS Custom Highlight API', re: /\bCSS\.highlights\b|\bnew\s+Highlight\s*\(/, missing: ['jsdom', 'happy-dom'], stub: /\bhighlights\b|\bHighlight\b/ },
+  { api: 'moveBefore()', re: /\.moveBefore\s*\(/, missing: ['jsdom', 'happy-dom'], stub: /\bmoveBefore\b/ },
+  { api: 'View Transitions', re: /\bstartViewTransition\s*\(/, missing: ['jsdom', 'happy-dom'], stub: /\bstartViewTransition\b/ },
+  { api: 'scrollIntoView()', re: /\.scrollIntoView\s*\(/, missing: ['jsdom'], stub: /\bscrollIntoView\b/ },
+  { api: 'matchMedia()', re: /\bmatchMedia\s*\(/, missing: ['jsdom'], stub: /\bmatchMedia\b/ },
+  { api: 'ResizeObserver', re: /\bnew\s+ResizeObserver\b/, missing: ['jsdom'], stub: /\bResizeObserver\b/ },
+  { api: 'IntersectionObserver', re: /\bnew\s+IntersectionObserver\b/, missing: ['jsdom'], stub: /\bIntersectionObserver\b/ },
+];
+
+// テストの DOM 実装を、ルートの package.json の依存から決める。
+function detectTestEnvironments() {
+  const envs = new Set();
+  try {
+    const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+    for (const field of ['dependencies', 'devDependencies']) {
+      for (const name of Object.keys(pkg[field] ?? {})) {
+        if (name === 'jsdom' || name === 'jest-environment-jsdom') envs.add('jsdom');
+        if (name === 'happy-dom' || name === '@happy-dom/global-registrator') envs.add('happy-dom');
+      }
+    }
+  } catch {
+    // package.json がない、読めない
+  }
+  return [...envs];
+}
+const testEnvironments = detectTestEnvironments();
+
 const findings = [];
 const add = (rule, severity, file, line, text, why) =>
   findings.push({ rule, severity, file, line, text: text.trim().slice(0, 200), why });
+const apiHits = [];
 
 function scanLine(file, line, text) {
   if (!CODE.test(file)) return;
@@ -94,6 +133,11 @@ function scanLine(file, line, text) {
     if (rule.where === 'test' && !isTest) continue;
     if (rule.where === 'code' && isTest) continue;
     if (rule.re.test(text)) add(rule.id, rule.severity, file, line, text, rule.why);
+  }
+  if (isTest) return;
+  for (const entry of TEST_ENV_APIS) {
+    const envs = entry.missing.filter((e) => testEnvironments.includes(e));
+    if (envs.length > 0 && entry.re.test(text)) apiHits.push({ entry, envs, file, line, text });
   }
 }
 
@@ -185,12 +229,31 @@ for (const path of pkgFiles) {
   }
 }
 
+// 5. テストの DOM 実装にない API。テストや setup のファイルに同じ名前があれば、代役を入れているかもしれないので note にする
+if (apiHits.length > 0) {
+  const SETUP = /(^|\/)[^/]*setup[^/]*\.[cm]?[jt]sx?$/i;
+  const candidates = [...new Set([...tryGit('ls-files').split('\n'), ...untracked])].filter(
+    (p) => p && (TEST.test(p) || SETUP.test(p)) && !IGNORED.test(p) && !SELF.test(p) && existsSync(join(root, p)),
+  );
+  const texts = new Map(candidates.map((p) => [p, readFileSync(join(root, p), 'utf8')]));
+  for (const { entry, envs, file, line, text } of apiHits) {
+    const stubs = [...texts].filter(([, body]) => entry.stub.test(body)).map(([p]) => p);
+    const head = `${entry.api} はテストの DOM 実装（${envs.join('、')}）にない。テストの中では例外になるか何も起きず、イベントリスナーの中の例外はテストに伝わらない。`;
+    if (stubs.length > 0)
+      add('test-env-missing-api', 'note', file, line, text,
+        `${head}テスト側に同じ名前がある（${stubs.slice(0, 3).join('、')}）。代役として、その振る舞いに届いているかを確かめる。`);
+    else
+      add('test-env-missing-api', 'warning', file, line, text,
+        `${head}テストに代役がない。この API に頼る振る舞いのテストが空振りしていないか、実ブラウザで確かめたかを見る。`);
+  }
+}
+
 const order = { blocker: 0, warning: 1, note: 2 };
 findings.sort((a, b) => order[a.severity] - order[b.severity] || a.file.localeCompare(b.file) || a.line - b.line);
 const count = (s) => findings.filter((f) => f.severity === s).length;
 console.log(
   JSON.stringify(
-    { base, all, summary: { blocker: count('blocker'), warning: count('warning'), note: count('note') }, findings },
+    { base, all, testEnvironments, summary: { blocker: count('blocker'), warning: count('warning'), note: count('note') }, findings },
     null,
     2,
   ),
