@@ -249,6 +249,24 @@ ln -s "$REPO/.claude/skills/ajimi" "$A/ajimi-link"
 ok "ajimi validate: シンボリックリンクを通るパスで呼んでも、何もせずに終わらない" "$(node "$A/ajimi-link/scripts/validate.mjs" summary "$AS/items.json" | grep -c '"ok": true')" 1
 ok "ajimi browser: シンボリックリンクを通るパスで呼んでも、使い方の誤りを返す" "$(node "$A/ajimi-link/scripts/browser.mjs" >/dev/null 2>&1; echo $?)" 2
 
+# chrome-devtools-mcp のドライバーで流した回の result.json（見本）。同じスキーマに合い、歯止めなし・スクリプトなしで書く
+MW="$A/mcp-run"; mkdir -p "$MW/shots"; cp "$AS/items.json" "$A/mcp-items.json"; : > "$MW/shots/T-001-desktop-list.png"
+sed "s|@ITEMS_HASH@|$(node "$AJ/validate.mjs" hash "$A/mcp-items.json")|" "$AS/result-devtools-mcp.json" > "$MW/result.json"
+ok "ajimi devtools-mcp: 見本の result.json は同じスキーマと項目の一覧に合う" "$(vcode result "$MW/result.json" --items "$A/mcp-items.json")" 0
+ok "ajimi devtools-mcp: R だけの回で送信の要る検索は not-reached、範囲外は out-of-scope、止めた通信はない" "$(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1]));console.log(r.driver.name+" "+r.guard+" "+r.scripts.length+" "+r.results.map(x=>x.itemId+":"+x.status).join(",")+" "+r.results.flatMap(x=>x.blockedRequests).length)' "$MW/result.json")" "chrome-devtools-mcp none 0 T-001:pass,T-002:out-of-scope,T-003:out-of-scope,T-004:not-reached,T-005:out-of-scope 0"
+jmod "$MW/result.json" 'd.guard="enforced"' "$MW/bad-guard.json"
+ok "ajimi devtools-mcp: guard を enforced と書くと合わない（通信を止めていない）" "$(node "$AJ/validate.mjs" result "$MW/bad-guard.json" | grep -c 'guard: chrome-devtools-mcp では通信を止められない')" 1
+jmod "$MW/result.json" 'd.scripts=["browser-check.mjs"]' "$MW/bad-scripts.json"
+ok "ajimi devtools-mcp: scripts が空でないと合わない（スクリプトは残らない）" "$(node "$AJ/validate.mjs" result "$MW/bad-scripts.json" | grep -c 'scripts: chrome-devtools-mcp ではスクリプトが残らない')" 1
+jmod "$MW/result.json" 'd.results[1].status="pass";d.results[1].steps.forEach(s=>{s.status="pass"})' "$MW/bad-pass.json"
+ok "ajimi devtools-mcp: 範囲外の項目（追加）を pass にした結果は合わない" "$(vcode result "$MW/bad-pass.json" --items "$A/mcp-items.json")" 1
+jmod "$MW/result.json" 'd.driver={name:"playwright",version:"1.56.0"};d.scripts=["browser-check.mjs"]' "$MW/as-playwright.json"
+ok "ajimi devtools-mcp: 同じ回を Playwright と書くと、R だけの回で歯止めがないので合わない" "$(node "$AJ/validate.mjs" result "$MW/as-playwright.json" | grep -c 'guard: Playwright で範囲が R だけの回は enforced')" 1
+# chrome-devtools-mcp のドライバーの手順。--isolated で使い、送信を伴う操作の前に範囲に応じて止まる
+DM="$REPO/.claude/skills/ajimi/references/devtools-mcp.md"
+ok "ajimi devtools-mcp: 手順書があり、SKILL.md から読む" "$(test -f "$DM" && echo found) $(grep -c 'references/devtools-mcp.md' "$REPO/.claude/skills/ajimi/SKILL.md" | awk '$1>0{print "linked"}')" "found linked"
+ok "ajimi devtools-mcp: 追加のしかたは --isolated つき、ふだんのプロファイルでは流さない" "$(grep -c 'chrome-devtools-mcp@latest --isolated' "$DM" "$REPO/.claude/skills/ajimi/SKILL.md" "$REPO/docs/ajimi.md" | awk -F: '$2>0' | wc -l | tr -d ' ') $(grep -c '.cache/chrome-devtools-mcp/' "$DM" | awk '$1>0{print "checked"}')" "3 checked"
+
 # dokumi の段階 6 は ajimi を使う。dokumi から相対パス（../ajimi）で ajimi のスクリプトが見えること
 ok "dokumi: スキルのディレクトリの隣に ajimi がある（段階 6 が読む ../ajimi）" "$(cd "$SK/../../ajimi" 2>/dev/null && test -f SKILL.md && test -f scripts/runner.mjs && test -f scripts/axe-scan.mjs && echo found)" found
 ok "dokumi: axe の手順とスクリプトは ajimi に移した（dokumi に残っていない）" "$(ls "$SK/axe-scan.mjs" "$SK/../references/axe.md" 2>/dev/null | wc -l | tr -d ' ')" 0

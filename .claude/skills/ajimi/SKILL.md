@@ -1,7 +1,7 @@
 ---
 name: ajimi
 description: 実ブラウザで画面を確かめる（味見）。仕様書やシナリオテストからテスト項目の一覧（items.json）を作り、手順ごとに CRUD と外への影響の印を付ける。利用者が選んだ範囲の項目だけを、利用者がログインしたブラウザで実施し、項目ごとの結果と証跡を決まったスキーマの JSON（result.json）に書き出す。「実ブラウザで動作確認して」「仕様書どおりに画面を確かめて」「QA して」「シナリオテストを流して」「ステージングで画面を確かめて」と言われたときに使う。AI エージェントが変更したコードを PR の前に検証するとき（「PR 前にチェック」「毒味して」）は、このスキルではなく dokumi を使う。
-compatibility: Node.js 18 以上と Playwright（Chromium）。Playwright がプロジェクトにも環境にもなければ、作業場所の tools/ に取得して使う。git は任意。
+compatibility: Node.js 18 以上。ブラウザの操作は Playwright（Chromium。標準）か、MCP サーバーの chrome-devtools-mcp（--isolated で動かすもの。任意）。Playwright がプロジェクトにも環境にもなければ、作業場所の tools/ に取得して使う。git は任意。
 ---
 
 # ajimi（味見）
@@ -17,8 +17,8 @@ PR を出してよいかの判定（PASS / FIX / ESCALATE）と、指摘の重�
 技術的に動いても、次のどれかに当たれば失敗とする。
 
 1. **クレデンシャルを受け取る、入力する、保存する。** ログイン画面に何も入力しない。パスワードやトークンを利用者に尋ねない。サーバーのコードや設定、環境変数からクレデンシャルを探さない。cookie やセッションを自分で作って差し込まない。認証を外して起動し直さない。
-2. **ログイン後のセッション（cookie、ストレージ）を、ファイルに書き出す、ディスクに残す。** ブラウザのプロファイルは使い捨ての一時ディレクトリに置き、後片付けで消す。Playwright の `storageState` を保存しない。
-3. **利用者が範囲に入れなかった C / U / D や、外への影響を伴う操作を実行する。** 範囲外の項目は実施しない。範囲が R だけの回は、送信を伴う通信を止める（下の「通信の歯止め」）。
+2. **ログイン後のセッション（cookie、ストレージ）を、ファイルに書き出す、ディスクに残す。** ブラウザのプロファイルは使い捨ての一時ディレクトリに置き、後片付けで消す。Playwright の `storageState` を保存しない。chrome-devtools-mcp は `--isolated` で動いているときだけ使い、ふだんのプロファイル（`~/.cache/chrome-devtools-mcp/`）では流さない。
+3. **利用者が範囲に入れなかった C / U / D や、外への影響を伴う操作を実行する。** 範囲外の項目は実施しない。範囲が R だけの回は、送信を伴う通信を止める。chrome-devtools-mcp では、送信を伴う操作をしない（下の「通信の歯止め」）。
 4. **範囲外で実施しなかった項目を、合格に数える。** 範囲外は `out-of-scope`。まとめでも「確認済み」に入れない。
 5. **対象プロジェクトの作業ツリーにファイルを書く。** 作業のファイルは作業場所（下）に置く。検証用のページなど、どうしても作業ツリーに置くものは `references/browser-check.md` の「アプリの操作では出せない状態」に従い、使い終わったら作業場所に移す。
 6. **プロセスのコマンドラインや環境変数を表示する。** `ps eww` など `ps` の `e` オプション、`pgrep -fl` / `pgrep -a`、`/proc/<pid>/environ` や `/proc/<pid>/cmdline` の読み出しは使わない。コマンドラインや環境変数には、アクセストークンや API キーが入っていることがある。出力はエージェントのログや会話に残り、消せない。プロセスは PID ファイルの PID で確かめて止める。名前で探さない。
@@ -68,6 +68,22 @@ $WORK/
 ブラウザのプロファイルだけは、どの場合も `mktemp -d` と同じ形の使い捨ての一時ディレクトリに置き（`scripts/browser.mjs` がそうする）、後片付けで消す。
 
 以下、`$AJIMI` はこのスキルのディレクトリを指す。
+
+## ドライバーを選ぶ
+
+ブラウザを動かす手段（ドライバー）は 2 つある。標準は Playwright。
+
+| ドライバー | 使うとき | 歯止め |
+|---|---|---|
+| Playwright（標準） | 利用者の指定がないとき | 範囲が R だけの回で、送信を伴う通信を止める（`guard: enforced`）。確認スクリプトが残り、流し直せる |
+| chrome-devtools-mcp | 利用者が「chrome-devtools-mcp で」「Playwright を入れずに」と指定したとき | 通信を止められない（`guard: none`）。範囲が R だけの回は送信を伴う操作をしない。C / U / D を含む回は、送信を伴う操作の直前に毎回止めて利用者に確かめる |
+
+- 指定がなければ Playwright を使う。chrome-devtools-mcp の道具があっても、自分の判断で切り替えない。
+- chrome-devtools-mcp が使えるかは、`references/devtools-mcp.md` の「1. 使えるかを確かめる」で確かめる。道具があり、`--isolated`（使い捨てのプロファイル）で動いていることの 2 つ。
+- chrome-devtools-mcp を指定されたのに使えなければ、追加のしかた（`claude mcp add chrome-devtools -- npx -y chrome-devtools-mcp@latest --isolated`）を伝えて止まる。Playwright に黙って切り替えない。切り替えるかは利用者が決める。
+- ブラウザ拡張機能が対象のときは Playwright を使う（下の「ブラウザ拡張機能のとき」）。
+
+chrome-devtools-mcp を使う回は、流れの 4 と 5 と 7 を `references/devtools-mcp.md` に従って行う。1 から 3 と 6 の確かめ方（`validate.mjs`）は同じ。`items.json` と `result.json` のスキーマも同じ。`result.json` には `driver.name: "chrome-devtools-mcp"`、`guard: "none"`、`scripts: []` を書く。
 
 ## 流れ
 
@@ -128,6 +144,8 @@ node $AJIMI/scripts/validate.mjs summary "$WORK/items.json"
 
 ### 4. ブラウザを起動し、ログインを待つ
 
+chrome-devtools-mcp を使う回は、`references/devtools-mcp.md` の「2. ブラウザを開き、ログインを待つ」に従う。以下は Playwright のとき。
+
 対象を起動する必要があれば、先にサーバーを起動する（`references/browser-check.md` の「サーバーを起動する」）。
 
 ブラウザは `scripts/browser.mjs` で起動し、開いたままにする。プロファイルは使い捨ての一時ディレクトリに作られ、PID は `$WORK/browser.pid` に書かれる。
@@ -146,6 +164,8 @@ node $AJIMI/scripts/browser.mjs start --work "$WORK"
 - ログインの手間を省くために、セッションをファイルに書き出して次の回に持ち越さない。
 
 ### 5. 範囲内の項目を実施する
+
+chrome-devtools-mcp を使う回は、`references/devtools-mcp.md` の「3. 項目を実施する」「4. 送信を伴う操作」「5. 結果を書き出す」に従う。以下は Playwright のとき。
 
 `references/browser-check.md` に従って、確認スクリプト `$WORK/browser-check.mjs` を書く。`scripts/runner.mjs` の `run` を使う。`run` は、起動中のブラウザにつなぎ、範囲内の項目を条件ごとに 1 つずつ流す。
 
@@ -195,6 +215,8 @@ node $AJIMI/scripts/validate.mjs result "$WORK/runs/<runId>/result.json" --items
 
 ### 7. 後片付け
 
+chrome-devtools-mcp を使う回は、`references/devtools-mcp.md` の「6. 後片付け」に従う。以下は Playwright のとき。
+
 ```sh
 node $AJIMI/scripts/browser.mjs stop --work "$WORK"      # プロセスグループごと止め、プロファイルを消す。profileRemoved: true を確かめる
 kill -- -"$(cat "$WORK/dev.pid")" 2>/dev/null; sleep 1    # 自分で起動したサーバーだけ
@@ -214,6 +236,12 @@ curl -sf -o /dev/null <url> && echo "まだ動いている" || echo stopped
 - 範囲に C / U / D のどれかを含む回では、通信を止めない（`guard: none`）。範囲外の項目は実施しないことで守る。実施中に出た送信を伴う通信は、`actions[].requests` に記録される。
 - C と U だけの回の削除のように、範囲に C / U / D を含む回で範囲外の操作を通信の層で止めることはできない。範囲外の項目を実施しないことと、項目の処理に範囲外の操作を書かないことで守る。
 - service worker を通る通信も止められるよう、`run` は service worker を通さない設定にする。service worker 自身が裏で出す通信（バックグラウンド同期など）は止められない。
+
+chrome-devtools-mcp のドライバーでは、通信を止められない（`guard: none`）。代わりに、操作の決まりで守る（`references/devtools-mcp.md` の「4. 送信を伴う操作」）。
+
+- 範囲が R だけの回では、送信を伴う操作（ボタンを押す、フォームで Enter を押す）をしない。その操作が要る項目は `not-reached` にし、理由を `detail` に書く。合格にしない。
+- 範囲に C / U / D を含む回では、送信を伴う操作の直前に毎回止め、項目、手順、押すものを見せて利用者に確かめる。利用者に尋ねられないときは押さず、その項目を `not-reached` にする。
+- 画面を開いただけでページが出す送信（計測など）は止められない。`actions[].requests` に残し、範囲が R だけの回では `findings[]` にも残して利用者に伝える。
 
 ## 時間切れのとき
 
@@ -254,7 +282,8 @@ curl -sf -o /dev/null <url> && echo "まだ動いている" || echo stopped
 | ファイル | 読むタイミング |
 |---|---|
 | `references/items.md` | 流れの 2 と 3。項目の一覧の作り方、CRUD と外への影響の付け方、範囲の見せ方、`guard.allow` |
-| `references/browser-check.md` | 流れの 4 と 5。サーバーの起動と状態の確かめ方、確認スクリプトの書き方、止まらない確認スクリプト、読み方と待ち方、操作の落とし穴、配置の測り方、要素の指定、ウィンドウのサイズで測る、IME の再現、アプリの操作では出せない状態、スクリーンショットを自分で見る |
+| `references/browser-check.md` | 流れの 4 と 5（Playwright のとき）。サーバーの起動と状態の確かめ方、確認スクリプトの書き方、止まらない確認スクリプト、読み方と待ち方、操作の落とし穴、配置の測り方、要素の指定、ウィンドウのサイズで測る、IME の再現、アプリの操作では出せない状態、スクリーンショットを自分で見る |
+| `references/devtools-mcp.md` | chrome-devtools-mcp のドライバーを使うとき。使えるかの確かめ方、ログインの待ち方、項目の実施、送信を伴う操作の前に止まる決まり、`result.json` の書き方、後片付け |
 | `references/axe.md` | 流れの 5 で axe を実行するとき。取得、実行、「要確認」の扱い |
 | `schemas/items.schema.json` | `items.json` の形 |
 | `schemas/result.schema.json` | `result.json` の形 |
