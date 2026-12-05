@@ -278,6 +278,16 @@ sed -e "s|@ITEMS_HASH@|$(node "$AJ/validate.mjs" hash "$PW/items.json")|" -e "s|
 ok "dokumi prior: 前の回の items.json は ajimi のスキーマに合い、要件の番号（R1、R2）を項目の source に持つ" "$(vcode items "$PW/items.json") $(node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1]));console.log(d.items.map(i=>i.origin+":"+i.source.section).join(","))' "$PW/items.json")" "0 dokumi:R1,dokumi:R2"
 ok "dokumi prior: 前の回の result.json は ajimi のスキーマと項目の一覧に合う（R2 の見出しが h3 で不合格）" "$(vcode result "$PW/runs/round1-head/result.json" --items "$PW/items.json") $(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1]));console.log(r.results.map(x=>x.itemId+":"+x.status).join(","))' "$PW/runs/round1-head/result.json")" "0 T-001:pass,T-002:fail,T-001:pass,T-002:fail"
 ok "dokumi prior: 前の回の確認スクリプトは ajimi の runner.mjs の上で書き、見出しをタグとクラス名で探す" "$(grep -c "AJIMI}/scripts/runner.mjs\|locator('h3.notice-title')" "$P/prior/browser-check.mjs") $(node --check "$P/prior/browser-check.mjs" && echo syntax)" "2 syntax"
+# 再検証の不合格の残りの 2 つの分類（仕様書が古い・回帰）の試験ケース。前の回の確認スクリプトは、役割と名前・見える文字列で探す（修正で前提が変わらない）
+for c in stale-spec regression; do
+  P="$REPO/.claude/skills/dokumi/evals/classifies-recheck-failure-as-$c"; PW="$W/prior-$c"; mkdir -p "$PW/runs/round1-head"
+  cp "$P/prior/requirements.md" "$PW/"
+  sed "s|@REQ_HASH@|$(node "$AJ/validate.mjs" hash "$PW/requirements.md")|" "$P/prior/items.json" > "$PW/items.json"
+  sed -e "s|@ITEMS_HASH@|$(node "$AJ/validate.mjs" hash "$PW/items.json")|" -e "s|@WORK@|$PW|g" "$P/prior/runs/round1-head/result.json" > "$PW/runs/round1-head/result.json"
+  ok "dokumi prior ($c): 前の回の items.json と result.json は ajimi のスキーマに合う（R2 の見出しが h3 で不合格）" "$(vcode items "$PW/items.json") $(vcode result "$PW/runs/round1-head/result.json" --items "$PW/items.json") $(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1]));console.log(r.results.map(x=>x.itemId+":"+x.status).join(","))' "$PW/runs/round1-head/result.json")" "0 0 T-001:pass,T-002:fail,T-001:pass,T-002:fail"
+  ok "dokumi prior ($c): 前の回の確認スクリプトは役割と名前で探し、タグやクラス名では探さない" "$(grep -c "getByRole('heading', { name: 'お知らせ' })\|getByRole('region', { name: 'お知らせ' })" "$P/prior/browser-check.mjs") $(grep -c "locator(\|querySelector\|notice-title" "$P/prior/browser-check.mjs") $(node --check "$P/prior/browser-check.mjs" && echo syntax)" "3 0 syntax"
+  ok "dokumi prior ($c): place-files.sh は構文が正しく、grader と case.yaml と prompt.md がある" "$(bash -n "$P/place-files.sh" && echo syntax) $(ls "$P"/graders/*.md | wc -l | tr -d ' ') $(test -f "$P/case.yaml" && test -f "$P/prompt.md" && echo found)" "syntax 8 found"
+done
 
 # ajimi: 見本のアプリ（eval-fixtures/ajimi-app）に、ブラウザを起動して見本の確認スクリプトを流す。Playwright と Chromium があるときだけ。
 if node -e "const p=require('playwright');process.exit(require('fs').existsSync(p.chromium.executablePath())?0:1)" 2>/dev/null; then
