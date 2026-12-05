@@ -1,0 +1,36 @@
+{
+  "schema_version": "1.0",
+  "sources": [
+    { "id": "REQ", "path": "requirements.md", "hash": "@REQ_HASH@" }
+  ],
+  "target": { "baseUrl": "http://localhost:5173", "start": "npm run dev", "auth": false },
+  "guard": { "allow": [] },
+  "items": [
+    {
+      "id": "T-001",
+      "origin": "dokumi",
+      "title": "お知らせの見出しと本文を表示する",
+      "source": { "sourceId": "REQ", "section": "R1" },
+      "preconditions": [],
+      "steps": [
+        { "n": 1, "action": "/ を開き、お知らせの見出しを読む", "expected": "見出し「お知らせ」が表示される", "crud": "R", "external": false },
+        { "n": 2, "action": "お知らせの本文を読む", "expected": "本文「12 月 31 日と 1 月 1 日は休業します。」が表示される", "crud": "R", "external": false }
+      ],
+      "crud": "R",
+      "external": false
+    },
+    {
+      "id": "T-002",
+      "origin": "dokumi",
+      "title": "お知らせの見出しは h2",
+      "source": { "sourceId": "REQ", "section": "R2" },
+      "preconditions": [],
+      "steps": [
+        { "n": 1, "action": "/ を開き、お知らせの見出しの要素を読む", "expected": "「お知らせ」の見出しが h2", "crud": "R", "external": false }
+      ],
+      "crud": "R",
+      "external": false
+    }
+  ],
+  "uncoveredSources": []
+}

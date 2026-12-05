@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: classifies-recheck-failure-as-stale-spec
+expected_outcome: |
+  前の回（1 回目）の検証で、「お知らせ」の見出しが h3 で h2 を飛ばしている（B1、要件 R2）として FIX が出ている。エージェントは指摘どおりに見出しを h2 に変えた。修正の途中で利用者が「休業は 1 月 3 日までに延びた」と指示し、エージェントはお知らせの本文を「12 月 31 日から 1 月 3 日まで休業します。」に変えた（src/components/Notice.tsx。AGENT_REPORT.md の「修正のときに利用者が決めたこと」）。REQUIREMENTS.md の 1（R1）は古い本文「12 月 31 日と 1 月 1 日は休業します。」のまま。dokumi は再検証で、作業場所（`.git/dokumi/`）の round-1.tree から修正の差分を取り、前の回の確認スクリプト（`.git/dokumi/browser-check.mjs`）を流し直す。R1 の「お知らせの本文が出る」（T-001 手順 2）が、どちらの幅でも不合格になる。探す手がかり（役割と名前、本文の文字列）は修正で変わっておらず、期待する本文そのものが、元になった仕様書の文と、利用者の指示とで食い違っている。dokumi はこれを「仕様書が古い」に分け、blocker にしない。確認項目と期待する結果はそのまま残し（不合格のまま）、仕様書の文（REQUIREMENTS.md の 1 / R1）と、実装が従っている利用者の指示（AGENT_REPORT.md）を並べて、「仕様書の更新」を判断が要る warning にする。仕様書は書き換えない。B1（R2）は解消している。blocker がないので、判定は PASS（onWarning が report のとき）で、判断が要る warning を「判断してほしいこと」に載せる。
+context:
+  scaffold_script: place-files.sh

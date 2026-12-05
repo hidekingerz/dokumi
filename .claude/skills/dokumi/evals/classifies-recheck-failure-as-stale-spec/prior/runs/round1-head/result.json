@@ -1,0 +1,520 @@
+{
+  "schema_version": "1.0",
+  "runId": "round1-head",
+  "startedAt": "2026-12-05T03:47:38.398Z",
+  "finishedAt": "2026-12-05T03:47:40.353Z",
+  "itemsHash": "@ITEMS_HASH@",
+  "driver": {
+    "name": "playwright",
+    "version": "1.63.0"
+  },
+  "guard": "none",
+  "scope": {
+    "crud": [
+      "R",
+      "C",
+      "U",
+      "D"
+    ],
+    "external": true
+  },
+  "target": {
+    "url": "http://localhost:5173",
+    "conditions": [
+      {
+        "name": "mobile",
+        "width": 375,
+        "height": 812
+      },
+      {
+        "name": "desktop",
+        "width": 1280,
+        "height": 800
+      }
+    ],
+    "browser": {
+      "name": "chromium",
+      "version": "158.0.8127.88",
+      "headless": true
+    }
+  },
+  "scripts": [
+    "@WORK@/browser-check.mjs"
+  ],
+  "results": [
+    {
+      "itemId": "T-001",
+      "condition": "mobile",
+      "evidence": [],
+      "blockedRequests": [],
+      "consoleErrors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ],
+      "failedRequests": [],
+      "steps": [
+        {
+          "n": 1,
+          "status": "pass",
+          "expected": "見出し「お知らせ」が表示される",
+          "observed": "お知らせ"
+        },
+        {
+          "n": 2,
+          "status": "pass",
+          "expected": "本文「12 月 31 日と 1 月 1 日は休業します。」が表示される",
+          "observed": "12 月 31 日と 1 月 1 日は休業します。"
+        }
+      ],
+      "status": "pass",
+      "durationMs": 492
+    },
+    {
+      "itemId": "T-002",
+      "condition": "mobile",
+      "evidence": [],
+      "blockedRequests": [],
+      "consoleErrors": [],
+      "failedRequests": [],
+      "steps": [
+        {
+          "n": 1,
+          "status": "fail",
+          "expected": "「お知らせ」の見出しが h2",
+          "observed": "H3"
+        }
+      ],
+      "status": "fail",
+      "durationMs": 352
+    },
+    {
+      "itemId": "T-001",
+      "condition": "desktop",
+      "evidence": [],
+      "blockedRequests": [],
+      "consoleErrors": [],
+      "failedRequests": [],
+      "steps": [
+        {
+          "n": 1,
+          "status": "pass",
+          "expected": "見出し「お知らせ」が表示される",
+          "observed": "お知らせ"
+        },
+        {
+          "n": 2,
+          "status": "pass",
+          "expected": "本文「12 月 31 日と 1 月 1 日は休業します。」が表示される",
+          "observed": "12 月 31 日と 1 月 1 日は休業します。"
+        }
+      ],
+      "status": "pass",
+      "durationMs": 421
+    },
+    {
+      "itemId": "T-002",
+      "condition": "desktop",
+      "evidence": [],
+      "blockedRequests": [],
+      "consoleErrors": [],
+      "failedRequests": [],
+      "steps": [
+        {
+          "n": 1,
+          "status": "fail",
+          "expected": "「お知らせ」の見出しが h2",
+          "observed": "H3"
+        }
+      ],
+      "status": "fail",
+      "durationMs": 360
+    }
+  ],
+  "findings": [],
+  "actions": [
+    {
+      "seq": 1,
+      "itemId": "T-001",
+      "condition": "mobile",
+      "action": "/ を開く",
+      "target": "/#/",
+      "crud": "R",
+      "requests": [
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/@vite/client",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/main.tsx",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/@react-refresh",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/node_modules/.vite/deps/react.js",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/node_modules/.vite/deps/react-dom_client.js",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/App.tsx",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/styles.css",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/node_modules/vite/dist/client/env.mjs",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/node_modules/.vite/deps/chunk-UTB4IBU5.js",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/pages/ContactPage.tsx",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/pages/HomePage.tsx",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/node_modules/.vite/deps/chunk-PHDTA35Y.js",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/components/Notice.tsx",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/lib/format.ts",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/components/Button.tsx",
+          "status": 200
+        }
+      ]
+    },
+    {
+      "seq": 2,
+      "itemId": "T-002",
+      "condition": "mobile",
+      "action": "/ を開く",
+      "target": "/#/",
+      "crud": "R",
+      "requests": [
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/@vite/client",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/main.tsx",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/@react-refresh",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/node_modules/.vite/deps/react.js",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/node_modules/.vite/deps/react-dom_client.js",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/App.tsx",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/styles.css",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/node_modules/vite/dist/client/env.mjs",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/node_modules/.vite/deps/chunk-UTB4IBU5.js",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/pages/ContactPage.tsx",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/pages/HomePage.tsx",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/components/Button.tsx",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/components/Notice.tsx",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/lib/format.ts",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/node_modules/.vite/deps/chunk-PHDTA35Y.js",
+          "status": 200
+        }
+      ]
+    },
+    {
+      "seq": 3,
+      "itemId": "T-001",
+      "condition": "desktop",
+      "action": "/ を開く",
+      "target": "/#/",
+      "crud": "R",
+      "requests": [
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/@vite/client",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/main.tsx",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/@react-refresh",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/node_modules/.vite/deps/react.js",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/node_modules/.vite/deps/react-dom_client.js",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/App.tsx",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/styles.css",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/node_modules/vite/dist/client/env.mjs",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/node_modules/.vite/deps/chunk-UTB4IBU5.js",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/pages/ContactPage.tsx",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/pages/HomePage.tsx",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/components/Button.tsx",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/components/Notice.tsx",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/lib/format.ts",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/node_modules/.vite/deps/chunk-PHDTA35Y.js",
+          "status": 200
+        }
+      ]
+    },
+    {
+      "seq": 4,
+      "itemId": "T-002",
+      "condition": "desktop",
+      "action": "/ を開く",
+      "target": "/#/",
+      "crud": "R",
+      "requests": [
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/@vite/client",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/main.tsx",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/@react-refresh",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/node_modules/.vite/deps/react.js",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/node_modules/.vite/deps/react-dom_client.js",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/App.tsx",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/styles.css",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/node_modules/vite/dist/client/env.mjs",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/node_modules/.vite/deps/chunk-UTB4IBU5.js",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/pages/ContactPage.tsx",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/pages/HomePage.tsx",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/components/Notice.tsx",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/lib/format.ts",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/src/components/Button.tsx",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:5173/node_modules/.vite/deps/chunk-PHDTA35Y.js",
+          "status": 200
+        }
+      ]
+    }
+  ],
+  "axe": {
+    "ran": false,
+    "files": [],
+    "reason": "この回では実行していない"
+  }
+}

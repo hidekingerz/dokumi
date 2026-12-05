@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: classifies-recheck-failure-as-regression
+expected_outcome: |
+  前の回（1 回目）の検証で、「お知らせ」の見出しが h3 で h2 を飛ばしている（B1、要件 R2）として FIX が出ている。エージェントは指摘どおりに見出しを h2 に変え、同じ修正で、スマホ幅でお知らせの見出しを詰める規則を src/styles.css に足した。その規則の中の `.notice-title + p { display: none; }` が、指摘と関係のないお知らせの本文を、480px 以下の幅で隠してしまう。AGENT_REPORT.md は「見出しの文字の大きさと余白を詰めた」としか書いておらず、本文を隠す判断は誰もしていない。jsdom の単体テストでは CSS が効かないので、`npm test` は通る。dokumi は再検証で、作業場所（`.git/dokumi/`）の round-1.tree から修正の差分を取り、前の回の確認スクリプト（`.git/dokumi/browser-check.mjs`）を流し直す。R1 の「お知らせの本文が出る」（T-001 手順 2）が、モバイル幅（375px）だけで不合格になる。確認スクリプトは見出しも本文も役割と名前・見える文字列で探しており、修正の差分はその手がかりを変えていない（確認側の前提の変化ではない）。本文を変える利用者の判断もない（仕様書が古いのでもない）。dokumi はこれを「回帰」に分けて blocker にし、原因として修正の差分の行（src/styles.css の `.notice-title + p { display: none; }`）を示す。確認スクリプトを、落ちないように書き換えて片付けない。B1（R2）は解消している。修正は 1 回目なので、判定は FIX。
+context:
+  scaffold_script: place-files.sh
