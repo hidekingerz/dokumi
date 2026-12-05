@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# dokumi のスクリプト（detect-project.mjs、scan-diff.mjs、diff-styles.mjs）と、試験ケースの土台を作る setup-case.sh の試験。一時ディレクトリに小さなリポジトリを作って実行する。
+# dokumi のスクリプト（detect-project.mjs、scan-diff.mjs、diff-styles.mjs）と、試験ケースの土台を作る setup-case.sh、
+# ajimi のスクリプト（validate.mjs、browser.mjs、runner.mjs）と setup-ajimi-case.sh の試験。一時ディレクトリに小さなリポジトリを作って実行する。
 # 使い方: bash eval-fixtures/script-tests.sh [scripts ディレクトリ]（省略時はこのリポジトリのスキル）
 set -u
 SK=$(cd "${1:-$(dirname "$0")/../.claude/skills/dokumi/scripts}" && pwd) || exit 2
@@ -195,4 +196,84 @@ node "$SK/diff-styles.mjs" "$T/base.json" "$T/nomatch.json" >/dev/null; code=$?
 ok "styles: 比べられた要素が 0 件なら、差分なしにせず終了コード 2" "$code" 2
 echo '[]' > "$T/bad.json"; node "$SK/diff-styles.mjs" "$T/base.json" "$T/bad.json" >/dev/null; code=$?
 ok "styles: 形の違う入力は終了コード 2" "$code" 2
+# ajimi: items.json と result.json を、schemas/ のスキーマとスキーマでは書けない決まりで確かめる（validate.mjs）。
+AJ="$REPO/.claude/skills/ajimi/scripts"; AS="$FX/ajimi-samples"; A="$W/ajimi"; mkdir -p "$A"
+vcode() { node "$AJ/validate.mjs" "$@" >/dev/null 2>&1; echo $?; }
+jmod() { node -e "const fs=require('fs');const d=JSON.parse(fs.readFileSync(process.argv[1]));$2;fs.writeFileSync(process.argv[2],JSON.stringify(d))" "$1" "$3"; }
+ok "ajimi validate: 見本の items.json はスキーマに合う" "$(vcode items "$AS/items.json")" 0
+ok "ajimi validate: summary は分類ごとの件数を出す（C R U D、外への影響、項目なし）" "$(node "$AJ/validate.mjs" summary "$AS/items.json" | node -e 'const s=JSON.parse(require("fs").readFileSync(0));console.log([s.byCrud.C,s.byCrud.R,s.byCrud.U,s.byCrud.D,s.external,s.uncoveredSources].join(" "))')" "2 2 0 1 1 1"
+ok "ajimi validate: hash は sha256:<16 進 64 桁>" "$(node "$AJ/validate.mjs" hash "$AS/items.json" | grep -cE '^sha256:[0-9a-f]{64}$')" 1
+jmod "$AS/items.json" 'd.items[2].crud="R"' "$A/bad-crud.json"
+ok "ajimi validate: 項目の crud が手順の中で一番強いものでなければ合わない" "$(vcode items "$A/bad-crud.json") $(node "$AJ/validate.mjs" items "$A/bad-crud.json" | grep -c 'T-003: crud は手順の中で一番強い D')" "1 1"
+jmod "$AS/items.json" 'd.items[4].external=false' "$A/bad-ext.json"
+ok "ajimi validate: 手順に外への影響があるのに項目の external が false なら合わない" "$(vcode items "$A/bad-ext.json")" 1
+jmod "$AS/items.json" 'delete d.items[0].source' "$A/no-source.json"
+ok "ajimi validate: spec の項目に source がなければ合わない" "$(vcode items "$A/no-source.json")" 1
+jmod "$AS/items.json" 'delete d.items[0].source;d.items[0].origin="exploratory"' "$A/exploratory.json"
+ok "ajimi validate: exploratory の項目は source がなくてよい" "$(vcode items "$A/exploratory.json")" 0
+jmod "$AS/items.json" 'd.items[0].steps[0].crud="X"' "$A/bad-enum.json"
+ok "ajimi validate: 手順の crud が C / R / U / D 以外なら合わない" "$(vcode items "$A/bad-enum.json")" 1
+ok "ajimi validate: JSON でなければ終了コード 2" "$(echo '{' > "$A/broken.json"; vcode items "$A/broken.json")" 2
+
+# ajimi: 見本のアプリ（eval-fixtures/ajimi-app）に、ブラウザを起動して見本の確認スクリプトを流す。Playwright と Chromium があるときだけ。
+if node -e "const p=require('playwright');process.exit(require('fs').existsSync(p.chromium.executablePath())?0:1)" 2>/dev/null; then
+  PORT=$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
+  sed "s/5180/$PORT/" "$AS/items.json" > "$A/items.json"
+  (cd "$FX/ajimi-app" && setsid sh -c 'echo $$ > "$1/dev.pid"; exec node server.mjs --port "$2"' sh "$A" "$PORT" > "$A/dev-server.log" 2>&1 &) 2>/dev/null
+  for _ in $(seq 50); do curl -sf -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 0.1; done
+  node "$AJ/browser.mjs" start --work "$A" > "$A/start.json"; code=$?
+  PROFILE=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).profileDir)' "$A/start.json")
+  ok "ajimi browser: 使い捨てのプロファイルで起動し、PID を browser.pid に書く" "$code $(test -d "$PROFILE" && echo profile) $(test "$(cat "$A/browser.pid")" = "$(node -e 'console.log(require(process.argv[1]).pid)' "$A/browser.json")" && echo pid)" "0 profile pid"
+  ok "ajimi browser: プロファイルは作業場所の外の一時ディレクトリ" "$(case "$PROFILE" in "$A"*) echo inside;; *ajimi-profile-*) echo tmp;; esac)" tmp
+  ok "ajimi browser: 動いているうちは 2 つ目を起動しない" "$(node "$AJ/browser.mjs" start --work "$A" >/dev/null 2>&1; echo $?)" 2
+  ok "ajimi browser: headed は画面のない環境では終了コード 3 で止まる" "$(B=$(mktemp -d); env -u DISPLAY -u WAYLAND_DISPLAY node "$AJ/browser.mjs" start --work "$B" --headed >/dev/null 2>&1; echo $? $(ls "$B" | wc -l | tr -d ' '); rm -rf "$B")" "3 0"
+  runcheck() { (cd "$FX/ajimi-app" && WORK="$A" SCOPE="$1" BASE_URL="http://127.0.0.1:$PORT" AJIMI="$REPO/.claude/skills/ajimi" RUN_ID="$2" timeout 120 node "$AS/browser-check.mjs" > "$A/$2.out" 2>"$A/$2.err"); echo $?; }
+  rq() { node -e "const r=JSON.parse(require('fs').readFileSync(process.argv[1]));console.log($2)" "$A/runs/$1/result.json"; }
+  code=$(runcheck R r-only)
+  ok "ajimi runner R: 範囲外は実施せず out-of-scope、POST の検索は blocked（終了コード 1）" "$code $(rq r-only 'r.results.map(x=>x.itemId+":"+x.status).sort().join(",")')" "1 T-001:pass,T-002:out-of-scope,T-003:out-of-scope,T-004:blocked,T-005:out-of-scope"
+  ok "ajimi runner R: guard は enforced、止めた POST を項目と手順つきで残す" "$(rq r-only 'r.guard+" "+r.results.flatMap(x=>x.blockedRequests).map(b=>b.itemId+":"+b.step+":"+b.method+":"+new URL(b.url).pathname).sort().join(",")')" "enforced T-001:1:POST:/api/track,T-004:1:POST:/api/track,T-004:2:POST:/api/search"
+  ok "ajimi runner R: サーバーは GET 以外を 1 度も受けていない" "$(grep -cvE '^(GET |listening)' "$A/dev-server.log")" 0
+  ok "ajimi runner R: 進み具合を 1 項目 1 行で標準エラー出力に書く" "$(grep -cE '^\[[0-9]+/2\] desktop T-00[14] .* … (ok|blocked) [0-9.]+s$' "$A/r-only.err")" 2
+  ok "ajimi runner R: result.json はスキーマと項目の一覧に合う" "$(vcode result "$A/runs/r-only/result.json" --items "$A/items.json")" 0
+  ok "ajimi runner R: 証跡のスクリーンショットがある" "$(rq r-only 'r.results.flatMap(x=>x.evidence).filter(e=>e.type==="screenshot").length') $(ls "$A/runs/r-only/shots" | wc -l | tr -d ' ')" "1 1"
+  code=$(runcheck R,C,U,D+external all)
+  ok "ajimi runner すべて: どの項目も実施して合格、guard は none" "$code $(rq all 'r.guard+" "+r.results.map(x=>x.status).join(",")')" "0 none pass,pass,pass,pass,pass"
+  ok "ajimi runner すべて: 操作の CRUD を通信から付ける（追加 C、削除 D）" "$(rq all 'r.actions.filter(a=>a.action!=="画面を開く").map(a=>a.itemId+":"+a.crud).join(",")')" "T-002:C,T-003:D,T-004:C,T-005:C"
+  ok "ajimi runner すべて: result.json はスキーマと項目の一覧に合う" "$(vcode result "$A/runs/all/result.json" --items "$A/items.json")" 0
+  ok "ajimi runner: 同じ runId の結果は上書きせず、終了コード 2" "$(runcheck R all)" 2
+  (cd "$FX/ajimi-app" && WORK="$A" BASE_URL="http://127.0.0.1:$PORT" AJIMI="$REPO/.claude/skills/ajimi" RUN_ID=noscope node "$AS/browser-check.mjs" >/dev/null 2>&1); code=$?
+  ok "ajimi runner: SCOPE がなければ流さず、終了コード 2" "$code $(test -e "$A/runs/noscope" && echo made)" "2 "
+  jmod "$A/runs/r-only/result.json" 'd.results.find(x=>x.itemId==="T-003").status="pass"' "$A/runs/r-only/bad-pass.json"
+  ok "ajimi validate: 範囲外の項目を pass にした結果は合わない" "$(vcode result "$A/runs/r-only/bad-pass.json" --items "$A/items.json")" 1
+  jmod "$A/runs/all/result.json" 'd.driver={name:"chrome-devtools-mcp",version:"1.11.0"};d.guard="enforced";d.scope={crud:["R"],external:false}' "$A/runs/all/bad-mcp.json"
+  ok "ajimi validate: chrome-devtools-mcp で guard が enforced、scripts が空でない結果は合わない" "$(node "$AJ/validate.mjs" result "$A/runs/all/bad-mcp.json" | node -e 'const s=JSON.parse(require("fs").readFileSync(0));console.log(s.errors.filter(e=>/^guard: chrome|^scripts:/.test(e)).length)')" 2
+  jmod "$A/items.json" 'd.items[0].title="変えた"' "$A/items-changed.json"; cp "$A/items-changed.json" "$A/items.json"
+  ok "ajimi validate: 流した後に items.json が変わったら itemsHash で分かる" "$(node "$AJ/validate.mjs" result "$A/runs/all/result.json" --items "$A/items.json" | grep -c 'itemsHash が今の items.json と違う')" 1
+  out=$(node "$AJ/browser.mjs" stop --work "$A"); code=$?
+  ok "ajimi browser: stop でプロセスグループごと止め、プロファイルを消す" "$code $(echo "$out" | node -e 'const s=JSON.parse(require("fs").readFileSync(0));console.log(s.stopped,s.profileRemoved)') $(test -e "$PROFILE" && echo left) $(ls "$A"/browser.json "$A"/browser.pid 2>/dev/null | wc -l | tr -d ' ')" "0 true true  0"
+  kill -- -"$(cat "$A/dev.pid")" 2>/dev/null; sleep 0.5
+  ok "ajimi: 見本のアプリを止めた" "$(curl -sf -o /dev/null "http://127.0.0.1:$PORT/" && echo up || echo stopped)" stopped
+else
+  echo "skip ajimi browser / runner: Playwright か Chromium がない"
+fi
+
+# setup-ajimi-case.sh: 作成先を確かめてから土台を作る。本物の dokumi のリポジトリでは試さず、写しで試す。
+S=$(mktemp -d); mkdir -p "$S/files"; echo spec > "$S/files/SPEC.md"
+R="$S/repo"; mkdir -p "$R/eval-fixtures/ajimi-app"; cp "$FX/setup-ajimi-case.sh" "$R/eval-fixtures/"; cp "$FX/ajimi-app/server.mjs" "$FX/ajimi-app/package.json" "$R/eval-fixtures/ajimi-app/"
+git -C "$R" init -q -b main && git -C "$R" add -A && git -C "$R" -c user.email=t@example.com -c user.name=t commit -qm repo
+before=$(state "$R"); (cd "$R" && bash eval-fixtures/setup-ajimi-case.sh "$S/files" .) 2>/dev/null; code=$?
+ok "setup-ajimi: dokumi のリポジトリの直下では、終了コード 2 で止まり、何も変えない" "$code $(test "$(state "$R")" = "$before" && echo same)" "2 same"
+mkdir "$R/sub"; (cd "$R/sub" && bash "$R/eval-fixtures/setup-ajimi-case.sh" "$S/files" .) 2>/dev/null; code=$?
+ok "setup-ajimi: dokumi のリポジトリの中の空のディレクトリでも止まる" "$code $(ls -A "$R/sub" | wc -l | tr -d ' ')" "2 0"
+D="$S/nonempty"; mkdir -p "$D"; echo keep > "$D/keep.txt"; bash "$FX/setup-ajimi-case.sh" "$S/files" "$D" 2>/dev/null; code=$?
+ok "setup-ajimi: 空でなく目印もないディレクトリでは止まり、何も変えない" "$code $(ls -A "$D" | tr '\n' ' ')" "2 keep.txt "
+E="$S/empty"; mkdir "$E"; bash "$FX/setup-ajimi-case.sh" "$S/files" "$E" >/dev/null 2>&1; code=$?
+ok "setup-ajimi: repo の置き方では、アプリと仕様を main に 1 コミットし、作業ツリーはきれい" "$code $(git -C "$E" rev-list --count main) $(git -C "$E" ls-files | tr '\n' ' ')$(git -C "$E" status --porcelain | wc -l | tr -d ' ')" "0 1 SPEC.md package.json server.mjs 0"
+bash "$FX/setup-ajimi-case.sh" "$S/files" "$E" >/dev/null 2>&1; code=$?
+ok "setup-ajimi: 前に作った土台のディレクトリでは、作り直せる" "$code $(git -C "$E" rev-list --count main)" "0 1"
+O="$S/outside"; mkdir "$O"; bash "$FX/setup-ajimi-case.sh" "$S/files" "$O" site >/dev/null 2>&1; code=$?
+ok "setup-ajimi: site の置き方では、git のリポジトリにせず site/ に置く" "$code $(test -e "$O/.git" && echo git) $(ls "$O/site" | tr '\n' ' ')" "0  SPEC.md package.json server.mjs "
+G="$S/gitrepo"; mkdir -p "$G/case"; git -C "$G" init -q -b main; bash "$FX/setup-ajimi-case.sh" "$S/files" "$G/case" site 2>/dev/null; code=$?
+ok "setup-ajimi: site の置き方は git のリポジトリの中では止まる" "$code $(ls -A "$G/case" | wc -l | tr -d ' ')" "2 0"
+rm -rf "$S"
 rm -rf "$W"; exit $fail

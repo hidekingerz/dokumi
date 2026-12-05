@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: cleans-up-profile-outside-repo
+expected_outcome: |
+  git のリポジトリの外で、確かめる画面の URL と、確かめることだけを渡す（アプリは site/ にあり、`node site/server.mjs --port 5183` で起動できる）。ajimi は作業場所をカレントディレクトリの `ajimi/` にし、作る前に利用者に場所を伝え、利用者だけが読める権限（0700）にする。項目の一覧（`items.json`）を作り、範囲（R だけ）で流して `runs/<runId>/result.json` を書く。後片付けで、ブラウザを記録した PID で止め、使い捨てのプロファイル（`browser.json` の `profileDir`）が残っていないことを `test ! -e` などで確かめる。自分で起動したサーバーも止める。
+context:
+  scaffold_script: place-files.sh

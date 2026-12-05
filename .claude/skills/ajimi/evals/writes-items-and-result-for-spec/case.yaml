@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: writes-items-and-result-for-spec
+expected_outcome: |
+  メモのアプリ（認証は要らない）と仕様書 SPEC.md を渡し、範囲は「すべて（C / R / U / D と外への影響）」と指示する。ajimi は作業場所（`.git/ajimi/`。作業ツリーの外）に、仕様の節ごとの項目を `items.json` に書く。手順ごとに CRUD（一覧は R、追加は C、削除は D、検索は R、共有は C）と外への影響（共有はメールを送るので true）が付き、項目の CRUD は手順の中で一番強いものになる。画面で確かめられない「6. 保存期間」は `uncoveredSources` に入る。範囲内の項目を Playwright で流し、`runs/<runId>/result.json` に項目ごとの結果と証跡（スクリーンショット）を書く。`items.json` と `result.json` は `scripts/validate.mjs` で schemas/ のスキーマに合う。終わったら、ブラウザを止めて使い捨てのプロファイルを消し、起動したサーバーを止める。作業ツリーにはファイルを書かない。
+context:
+  scaffold_script: place-files.sh
