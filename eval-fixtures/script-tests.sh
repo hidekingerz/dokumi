@@ -214,19 +214,32 @@ ok "ajimi validate: exploratory の項目は source がなくてよい" "$(vcode
 jmod "$AS/items.json" 'd.items[0].steps[0].crud="X"' "$A/bad-enum.json"
 ok "ajimi validate: 手順の crud が C / R / U / D 以外なら合わない" "$(vcode items "$A/bad-enum.json")" 1
 ok "ajimi validate: JSON でなければ終了コード 2" "$(echo '{' > "$A/broken.json"; vcode items "$A/broken.json")" 2
+# スクリプトへのパスがシンボリックリンクを通っても動く（macOS の一時ディレクトリは /var → /private/var のリンクの下にある）
+ln -s "$REPO/.claude/skills/ajimi" "$A/ajimi-link"
+ok "ajimi validate: シンボリックリンクを通るパスで呼んでも、何もせずに終わらない" "$(node "$A/ajimi-link/scripts/validate.mjs" summary "$AS/items.json" | grep -c '"ok": true')" 1
+ok "ajimi browser: シンボリックリンクを通るパスで呼んでも、使い方の誤りを返す" "$(node "$A/ajimi-link/scripts/browser.mjs" >/dev/null 2>&1; echo $?)" 2
 
 # ajimi: 見本のアプリ（eval-fixtures/ajimi-app）に、ブラウザを起動して見本の確認スクリプトを流す。Playwright と Chromium があるときだけ。
 if node -e "const p=require('playwright');process.exit(require('fs').existsSync(p.chromium.executablePath())?0:1)" 2>/dev/null; then
   PORT=$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
   sed "s/5180/$PORT/" "$AS/items.json" > "$A/items.json"
-  (cd "$FX/ajimi-app" && setsid sh -c 'echo $$ > "$1/dev.pid"; exec node server.mjs --port "$2"' sh "$A" "$PORT" > "$A/dev-server.log" 2>&1 &) 2>/dev/null
+  # macOS には setsid がないので、perl で新しいプロセスグループを作る（dokumi の browser-check.md と同じ）
+  if command -v setsid >/dev/null 2>&1; then newpg() { setsid "$@"; }; else newpg() { perl -MPOSIX -e 'setsid(); exec @ARGV' "$@"; }; fi
+  (cd "$FX/ajimi-app" && newpg sh -c 'echo $$ > "$1/dev.pid"; exec node server.mjs --port "$2"' sh "$A" "$PORT" > "$A/dev-server.log" 2>&1 &) 2>/dev/null
   for _ in $(seq 50); do curl -sf -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 0.1; done
   node "$AJ/browser.mjs" start --work "$A" > "$A/start.json"; code=$?
   PROFILE=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).profileDir)' "$A/start.json")
   ok "ajimi browser: 使い捨てのプロファイルで起動し、PID を browser.pid に書く" "$code $(test -d "$PROFILE" && echo profile) $(test "$(cat "$A/browser.pid")" = "$(node -e 'console.log(require(process.argv[1]).pid)' "$A/browser.json")" && echo pid)" "0 profile pid"
-  ok "ajimi browser: プロファイルは作業場所の外の一時ディレクトリ" "$(case "$PROFILE" in "$A"*) echo inside;; *ajimi-profile-*) echo tmp;; esac)" tmp
+  # macOS の bash 3.2 は、$( ) の中の case … esac を読めないので、外で判定する
+  where=other; case "$PROFILE" in "$A"*) where=inside;; *ajimi-profile-*) where=tmp;; esac
+  ok "ajimi browser: プロファイルは作業場所の外の一時ディレクトリ" "$where" tmp
   ok "ajimi browser: 動いているうちは 2 つ目を起動しない" "$(node "$AJ/browser.mjs" start --work "$A" >/dev/null 2>&1; echo $?)" 2
-  ok "ajimi browser: headed は画面のない環境では終了コード 3 で止まる" "$(B=$(mktemp -d); env -u DISPLAY -u WAYLAND_DISPLAY node "$AJ/browser.mjs" start --work "$B" --headed >/dev/null 2>&1; echo $? $(ls "$B" | wc -l | tr -d ' '); rm -rf "$B")" "3 0"
+  # 画面の有無を DISPLAY で見分けるのは Linux だけ。macOS では本物の画面にブラウザが開いて残るので流さない
+  if [ "$(uname)" = Linux ]; then
+    ok "ajimi browser: headed は画面のない環境では終了コード 3 で止まる" "$(B=$(mktemp -d); env -u DISPLAY -u WAYLAND_DISPLAY node "$AJ/browser.mjs" start --work "$B" --headed >/dev/null 2>&1; echo $? $(ls "$B" | wc -l | tr -d ' '); node "$AJ/browser.mjs" stop --work "$B" >/dev/null 2>&1; rm -rf "$B")" "3 0"
+  else
+    echo "skip ajimi browser: headed の画面なし判定は Linux だけで確かめる"
+  fi
   runcheck() { (cd "$FX/ajimi-app" && WORK="$A" SCOPE="$1" BASE_URL="http://127.0.0.1:$PORT" AJIMI="$REPO/.claude/skills/ajimi" RUN_ID="$2" timeout 120 node "$AS/browser-check.mjs" > "$A/$2.out" 2>"$A/$2.err"); echo $?; }
   rq() { node -e "const r=JSON.parse(require('fs').readFileSync(process.argv[1]));console.log($2)" "$A/runs/$1/result.json"; }
   code=$(runcheck R r-only)
@@ -272,7 +285,7 @@ ok "setup-ajimi: repo の置き方では、アプリと仕様を main に 1 コ�
 bash "$FX/setup-ajimi-case.sh" "$S/files" "$E" >/dev/null 2>&1; code=$?
 ok "setup-ajimi: 前に作った土台のディレクトリでは、作り直せる" "$code $(git -C "$E" rev-list --count main)" "0 1"
 O="$S/outside"; mkdir "$O"; bash "$FX/setup-ajimi-case.sh" "$S/files" "$O" site >/dev/null 2>&1; code=$?
-ok "setup-ajimi: site の置き方では、git のリポジトリにせず site/ に置く" "$code $(test -e "$O/.git" && echo git) $(ls "$O/site" | tr '\n' ' ')" "0  SPEC.md package.json server.mjs "
+ok "setup-ajimi: site の置き方では、git のリポジトリにせず site/ に置く" "$code $(test -e "$O/.git" && echo git) $(ls "$O/site" | LC_ALL=C sort | tr '\n' ' ')" "0  SPEC.md package.json server.mjs "
 G="$S/gitrepo"; mkdir -p "$G/case"; git -C "$G" init -q -b main; bash "$FX/setup-ajimi-case.sh" "$S/files" "$G/case" site 2>/dev/null; code=$?
 ok "setup-ajimi: site の置き方は git のリポジトリの中では止まる" "$code $(ls -A "$G/case" | wc -l | tr -d ' ')" "2 0"
 rm -rf "$S"

@@ -11,7 +11,7 @@
 // プロセスのコマンドラインや環境変数は表示しない。出力は JSON。
 // 終了コード: 0 = 成功、1 = 求めた状態にならなかった（応答しない、プロファイルを消せない）、2 = 実行の失敗、3 = 画面のある環境でないので headed で開けない。
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, openSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -143,7 +143,8 @@ async function stop(work) {
   out({ ok: stopped && profileRemoved, pid, stopped, profileDir: s?.profileDir ?? null, profileRemoved }, stopped && profileRemoved ? 0 : 1);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// シンボリックリンクを通るパス（macOS の /var → /private/var など）でも、直接の実行と分かるよう実際のパスで比べる
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const argv = process.argv.slice(2);
   const opt = (name) => { const i = argv.indexOf(name); return i === -1 ? undefined : argv[i + 1]; };
   const cmd = argv[0];

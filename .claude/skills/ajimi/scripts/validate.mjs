@@ -8,7 +8,7 @@
 //   node validate.mjs hash <file>                             中身のハッシュ（sha256:<16 進>）を出す
 // 出力は JSON。終了コード: 0 = 合う、1 = 合わない、2 = 実行の失敗（ファイルがない、JSON でない、引数の誤り）。
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -144,7 +144,8 @@ export function summarize(doc) {
   return { items: doc.items.length, byCrud, external, uncoveredSources: doc.uncoveredSources.length };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// シンボリックリンクを通るパス（macOS の /var → /private/var など）でも、直接の実行と分かるよう実際のパスで比べる
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const [cmd, file, ...rest] = process.argv.slice(2);
   if (!cmd || !file) die('使い方: node validate.mjs items|result|summary|hash <file> [--items <items.json>]');
   if (cmd === 'hash') {
