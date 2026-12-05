@@ -144,4 +144,4 @@ chrome-devtools-mcp のドライバーでは、どの回も通信を止められ
 
 ## スクリプトの試験
 
-`bash eval-fixtures/script-tests.sh` に、ajimi の試験も入っている。項目の一覧と結果の JSON の確かめ方（`validate.mjs`）、ブラウザの起動と後片付け（`browser.mjs`）、範囲と通信の歯止め（`runner.mjs`。依存のない見本のアプリ `eval-fixtures/ajimi-app` に流す）、試験ケースの土台を作る `setup-ajimi-case.sh` を確かめる。Playwright と Chromium がない環境では、ブラウザを使う試験を飛ばす。
+`bash eval-fixtures/script-tests.sh` に、ajimi の試験も入っている。項目の一覧と結果の JSON の確かめ方（`validate.mjs`）、ブラウザの起動と後片付け（`browser.mjs`）、範囲と通信の歯止め、確認スクリプトの引数の誤りをその項目の不合格にすること（`runner.mjs`。依存のない見本のアプリ `eval-fixtures/ajimi-app` に流す）、試験ケースの土台を作る `setup-ajimi-case.sh` を確かめる。Playwright と Chromium がない環境では、ブラウザを使う試験を飛ばす。
