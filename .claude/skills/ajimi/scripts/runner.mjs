@@ -36,6 +36,7 @@ const within = (ms, promise) => Promise.race([promise, new Promise((r) => setTim
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
 const CRUD_OF = { POST: 'C', PUT: 'U', PATCH: 'U', DELETE: 'D' };
 const RANK = { R: 0, C: 1, U: 2, D: 3 };
+const EVIDENCE = ['screenshot', 'dom', 'measurement', 'console', 'network', 'axe'];
 const fail = (message) => { process.stdout.write(`${JSON.stringify({ ok: false, error: message })}\n`); process.exit(2); };
 class NotReached extends Error {}
 
@@ -94,7 +95,18 @@ export async function run(opts) {
   const findings = [];
   const actions = [];
   const strip = (u) => { try { const x = new URL(u); return `${x.origin}${x.pathname}`; } catch { return String(u); } };
-  const text = (v) => (v === undefined ? '' : typeof v === 'string' ? v : JSON.stringify(v));
+  // observed に残す文字。JSON にできない値（関数、Symbol、BigInt、循環する値）も、実行を止めずに文字にする
+  const text = (v) => {
+    if (v === undefined) return '';
+    if (typeof v === 'string') return v;
+    try { const j = JSON.stringify(v); if (typeof j === 'string') return j; } catch { /* 下で文字にする */ }
+    try { return String(v); } catch { return Object.prototype.toString.call(v); }
+  };
+  // 確認スクリプトから渡された引数が、result.json に書ける形かを確かめる。合わなければ、その手順を不合格にして項目を止める。
+  // 文字に直して進めると、値を取れなかった確認側の誤り（href が取れなかった、など）が、別の文で失敗するか、通ってしまうため
+  const kind = (v) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v === 'string' ? '空の文字列' : typeof v);
+  const needText = (what, v) => { if (typeof v !== 'string' || !v) throw new TypeError(`${what}が文字列でない（${kind(v)}）`); };
+  const needStep = (fn, v) => { if (!Number.isInteger(v) || v < 1) throw new TypeError(`${fn} の手順の番号が 1 以上の整数でない（${typeof v === 'number' ? v : kind(v)}）`); };
 
   // 範囲外と、処理のない項目を先に決める（条件によらない）
   const runnable = [];
@@ -165,6 +177,9 @@ export async function run(opts) {
         });
       }
       const save = (type, name, data, note) => {
+        if (!['dom', 'measurement', 'console', 'network', 'axe'].includes(type)) throw new TypeError(`save の種類が dom、measurement、console、network のどれでもない（${typeof type === 'string' ? type : kind(type)}）`);
+        needText('save の名前', name);
+        if (note !== undefined && typeof note !== 'string') throw new TypeError(`save の注記が文字列でない（${kind(note)}）`);
         const file = join(runDir, type, `${item.id}-${condition.name}-${name}.${typeof data === 'string' ? 'txt' : 'json'}`);
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, typeof data === 'string' ? data : JSON.stringify(data, null, 2));
@@ -176,7 +191,11 @@ export async function run(opts) {
         page, item, condition, baseUrl: opts.baseUrl, runDir,
         // 手順 n の操作。操作の間に出た通信を記録し、通信から CRUD を付ける
         act: async (stepN, action, target, fn) => {
+          needStep('act', stepN);
           current = stepN;
+          needText('act の操作', action);
+          if (typeof target !== 'string') throw new TypeError(`act の target が文字列でない（${kind(target)}）`);
+          if (typeof fn !== 'function') throw new TypeError(`act の fn が関数でない（${kind(fn)}）`);
           const mine = [];
           collector = mine;
           try { return await fn(); } finally {
@@ -188,16 +207,20 @@ export async function run(opts) {
           }
         },
         // 手順 n の判定。observed は実際に見えた値
-        step: (stepN, pass, observed) => { current = stepN; stepResults.set(stepN, { pass: Boolean(pass), observed: text(observed) }); },
+        step: (stepN, pass, observed) => { needStep('step', stepN); current = stepN; stepResults.set(stepN, { pass: Boolean(pass), observed: text(observed) }); },
         shot: async (name, options = {}) => {
+          needText('shot の名前', name);
           const file = join(shotsDir, `${sharedShots ? `${runId}-` : ''}${item.id}-${condition.name}-${name}.png`);
           await page.screenshot({ path: file, fullPage: true, ...options });
           r.evidence.push({ type: 'screenshot', path: relative(runDir, file) });
           return file;
         },
         save, // save('measurement', '名前', 値, '注記')。dom / measurement / console / network
-        finding: ({ kind = 'other', summary, evidence = [] }) => {
-          findings.push({ id: `F-${String(findings.length + 1).padStart(3, '0')}`, kind, summary, url: strip(page.url()), evidence, relatedItemId: item.id });
+        finding: ({ kind: k = 'other', summary, evidence = [] } = {}) => {
+          if (!['console', 'pageerror', 'network', 'layout', 'bug', 'other'].includes(k)) throw new TypeError(`finding の kind が決まった値でない（${typeof k === 'string' ? k : kind(k)}）`);
+          needText('finding の summary ', summary);
+          if (!Array.isArray(evidence) || evidence.some((e) => !EVIDENCE.includes(e?.type) || typeof e?.path !== 'string' || !e.path)) throw new TypeError('finding の evidence が証跡（type と path）の配列でない');
+          findings.push({ id: `F-${String(findings.length + 1).padStart(3, '0')}`, kind: k, summary, url: strip(page.url()), evidence, relatedItemId: item.id });
         },
         axe: async (state) => {
           if (!existsSync(axePath)) { axeInfo.reason = `axe がない: ${axePath}`; return null; }
@@ -209,7 +232,7 @@ export async function run(opts) {
           return res;
         },
         expectErrors: (v) => { expected = Boolean(v); },
-        notReached: (reason) => { throw new NotReached(reason); },
+        notReached: (reason) => { throw new NotReached(text(reason) || '理由が渡されていない'); },
       };
 
       const outcome = await within(SECTION_MS, Promise.resolve().then(() => handlers[item.id](api))

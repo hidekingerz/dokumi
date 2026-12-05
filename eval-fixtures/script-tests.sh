@@ -326,6 +326,11 @@ if node -e "const p=require('playwright');process.exit(require('fs').existsSync(
   ok "ajimi runner: 同じ runId の結果は上書きせず、終了コード 2" "$(runcheck R all)" 2
   (cd "$FX/ajimi-app" && WORK="$A" BASE_URL="http://127.0.0.1:$PORT" AJIMI="$REPO/.claude/skills/ajimi" RUN_ID=noscope node "$AS/browser-check.mjs" >/dev/null 2>&1); code=$?
   ok "ajimi runner: SCOPE がなければ流さず、終了コード 2" "$code $(test -e "$A/runs/noscope" && echo made)" "2 "
+  # 確認スクリプトの引数の誤り（act の target が undefined、observed が JSON にできない値、shot の名前がない）は、実行全体を止めず、その項目の不合格にする
+  (cd "$FX/ajimi-app" && WORK="$A" SCOPE=R BASE_URL="http://127.0.0.1:$PORT" AJIMI="$REPO/.claude/skills/ajimi" RUN_ID=bad-args timeout 120 node "$AS/browser-check-bad-args.mjs" > "$A/bad-args.out" 2>"$A/bad-args.err"); code=$?
+  ok "ajimi runner 引数の誤り: act の target が undefined でも終了コード 2 にせず 1 で終わり、result.json はスキーマと項目の一覧に合う" "$code $(vcode result "$A/runs/bad-args/result.json" --items "$A/items.json")" "1 0"
+  ok "ajimi runner 引数の誤り: target が undefined の手順を不合格にし、何が起きたかを observed と detail に残す（操作は実行せず actions[] にも残さない）" "$(rq bad-args '(x=>x.status+" | "+x.steps[0].status+":"+x.steps[0].observed+" | "+x.detail+" | "+r.actions.filter(a=>a.itemId==="T-001").length)(r.results.find(x=>x.itemId==="T-001"))')" "fail | fail:act の target が文字列でない（undefined） | 途中で失敗: TypeError: act の target が文字列でない（undefined） | 0"
+  ok "ajimi runner 引数の誤り: JSON にできない observed は文字にして残し、名前のない shot はその項目の不合格にする" "$(rq bad-args '(x=>x.status+" | "+x.steps.map(s=>s.n+":"+s.status+":"+s.observed).join(",")+" | "+x.detail)(r.results.find(x=>x.itemId==="T-004"))')" "fail | 1:pass:3,2:not-run: | 途中で失敗: TypeError: shot の名前が文字列でない（undefined）"
   # dokumi から使うとき: スクリーンショットを作業場所の直下の shots/ に置く（SHOTS_DIR）。回をまたいでぶつからないよう、名前の先頭に runId が付く
   (cd "$FX/ajimi-app" && WORK="$A" SCOPE=R SHOTS_DIR="$A/shots" BASE_URL="http://127.0.0.1:$PORT" AJIMI="$REPO/.claude/skills/ajimi" RUN_ID=shared timeout 120 node "$AS/browser-check.mjs" >/dev/null 2>&1)
   ok "ajimi runner SHOTS_DIR: スクリーンショットを渡した場所に、runId を先頭に付けて置く" "$(ls "$A/shots" | tr '\n' ' ')$(test -e "$A/runs/shared/shots" && echo inside)" "shared-T-001-desktop-list.png "
