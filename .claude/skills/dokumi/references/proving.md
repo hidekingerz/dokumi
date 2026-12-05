@@ -101,6 +101,131 @@ git worktree remove --force "$(cat "$WORK/base.path")" && rm -f "$WORK/base.path
 rm -rf .dokumi                                  # 証拠は先に $WORK/review/ へ移しておく
 ```
 
+### 計算後のスタイルを比べる（見た目を変えないはずの変更）
+
+「見た目は変わらない」と主張する変更を、スクリーンショットの見比べだけで確かめない。細かい色の違いや、画面に出ていない状態（ホバー、フォーカス、開いたダイアログやメニュー）を見落とす。ベースと作業ツリーで同じ画面・同じ状態を作り、計算後のスタイル（`getComputedStyle` の値）を書き出して比べる。変わったものを要素と値で示せるので、原則 1 の証拠になる（実例：ダークモードの配色を `light-dark()` にまとめた変更で、109 要素を比べ、`color-scheme` を付けたためにブラウザの既定の文字色が変わったボタンを 2 つ見つけた）。
+
+**対象にする変更。** 次のどれかに当たり、要件が見た目の変更を求めていないもの。
+
+- CSS だけの変更（`.css`、`.scss` などと、CSS-in-JS のスタイルの定義だけ）
+- デザイントークン（カスタムプロパティ、テーマの値）の変更
+- 「見た目は変わらない」と完了報告や要件が言っているリファクタ
+
+要件が見た目の変更を求めているときは、求められた要素のほかが変わっていないことを確かめるのに使う。
+
+**比べる要素を選ぶ。**
+
+- 変更したセレクタに当たる要素。差分の CSS のセレクタを書き出す。トークンを変えたなら、そのトークンを参照するセレクタを `grep` で探す。
+- 主要な画面の要素（見出し、本文、ナビゲーション、ボタン、リンク、入力欄、一覧）。変更したセレクタの外で、継承や既定の色（`color-scheme`、`currentColor`）が変わることがある。
+- 変更したセレクタに当たる要素が出る画面は、すべて開く。どの画面にも出ない要素は「未確認」に書く。
+
+**比べるプロパティ。** 一括指定（`border`、`background`）は空で返ることがあるので、個別のプロパティで読む。色（`color`、`background-color`、`background-image`、`border-*-color`、`outline-color`、`text-decoration-color`、`caret-color`、`accent-color`、`fill`、`stroke`）、枠と形（`border-*-width`、`border-*-style`、`border-*-radius`、`outline-*`）、影と効果（`box-shadow`、`text-shadow`、`filter`、`opacity`）、文字（`font-*`、`line-height`、`letter-spacing`）、大きさと余白（`width`、`height`、`min-height`、`padding-*`、`margin-*`、`gap`）、表示（`display`、`visibility`、`cursor`、`color-scheme`）。
+
+**状態とテーマごとに書き出す。**
+
+- 状態：既定、ホバー（`locator.hover()`）、フォーカス（`locator.focus()`。フォーカスリングを見るなら `Tab` で到達させる）、開いたダイアログやメニュー、無効状態。変更したセレクタに `:hover` などの状態があれば、その状態を必ず作る。
+- テーマ：`page.emulateMedia({ colorScheme: 'light' })` と `'dark'` の両方。アプリが自前の切り替え（`data-theme` の属性、設定画面）を持つなら、その操作でも切り替える。ダークの設定がないアプリでも両方を書き出す（`color-scheme` を足すと、ダークでだけブラウザの既定の色が変わる）。
+- 遷移の途中の値を読まないよう、`reducedMotion: 'reduce'` にしてから書き出す。遷移の時間を書き換えている変更なら、遷移が終わるのを待つ。
+
+上のベースの worktree と作業ツリーの両方で開発サーバーを起動し（`references/browser-check.md` の「サーバーを起動する」。ポートはツリーごとに分ける）、同じスクリプトを両方に当てる。どのポートがどのツリーかは、変更した CSS を取得して確かめる（例：`curl -s <url>/src/styles.css | grep -c -- --color-on-primary` が作業ツリーでだけ 1 以上）。下は形を示す例。画面、状態、セレクタはプロジェクトに合わせて書き換える。
+
+```js
+// $WORK/dump-styles.mjs  実行: timeout -k 10 300 env BASE_URL=<url> TAG=base|head node "$WORK/dump-styles.mjs"
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+const { chromium } = createRequire(join(process.cwd(), 'package.json'))('playwright');
+const WORK = process.env.WORK ?? execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-path', 'dokumi'], { encoding: 'utf8' }).trim();
+const BASE = process.env.BASE_URL;
+const TAG = process.env.TAG ?? 'head';
+const STEP_MS = 5_000;
+
+const PROPS = [
+  'color', 'background-color', 'background-image', 'opacity', 'visibility', 'display',
+  ...['top', 'right', 'bottom', 'left'].flatMap((s) => [`border-${s}-color`, `border-${s}-width`, `border-${s}-style`]),
+  'border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius',
+  'box-shadow', 'text-shadow', 'outline-color', 'outline-style', 'outline-width', 'outline-offset',
+  'text-decoration-color', 'caret-color', 'accent-color', 'fill', 'stroke', 'filter', 'color-scheme',
+  'font-family', 'font-size', 'font-weight', 'line-height', 'letter-spacing',
+  'width', 'height', 'min-height', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+  'margin-top', 'margin-right', 'margin-bottom', 'margin-left', 'gap', 'cursor',
+];
+// 変更したセレクタに当たる要素と、主要な画面の要素
+const SELECTORS = ['body', 'nav', 'nav a', 'main', 'h1', 'li', '.btn', '.btn--primary', '.field label', '.field input', '.field textarea'];
+
+// 「画面:状態」。ベースと作業ツリーで同じ操作をする
+const states = [
+  { name: 'home:default', run: async (page) => { await page.goto(`${BASE}/#/`); await page.getByRole('heading', { name: 'おすすめ' }).waitFor(); } },
+  { name: 'contact:default', run: async (page) => { await page.goto(`${BASE}/#/contact`); await page.getByRole('button', { name: '送信' }).waitFor(); } },
+  { name: 'contact:hover-送信', run: async (page) => { await page.goto(`${BASE}/#/contact`); await page.getByRole('button', { name: '送信' }).hover(); } },
+  { name: 'contact:focus-内容', run: async (page) => { await page.goto(`${BASE}/#/contact`); await page.getByLabel('内容').focus(); } },
+];
+
+const dump = (page) => page.evaluate(({ selectors, props }) => {
+  const out = {};
+  const seen = new Set(); // 複数のセレクタに当たる要素は、最初のセレクタの名前で 1 回だけ書き出す
+  for (const sel of selectors) {
+    document.querySelectorAll(sel).forEach((el, i) => {
+      if (seen.has(el)) return;
+      seen.add(el);
+      const cs = getComputedStyle(el);
+      out[`${sel} #${i} ${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 20)}`] =
+        Object.fromEntries(props.map((p) => [p, cs.getPropertyValue(p)]));
+    });
+  }
+  return out;
+}, { selectors: SELECTORS, props: PROPS });
+
+const browser = await chromium.launch();
+const result = {};
+for (const colorScheme of ['light', 'dark']) {
+  for (const s of states) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    page.setDefaultTimeout(STEP_MS);
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    try {
+      await s.run(page);
+      result[`${s.name}/${colorScheme}`] = await dump(page);
+      process.stderr.write(`${s.name}/${colorScheme} ok\n`);
+    } catch (e) {
+      // 状態を作れなかった組は書き出さない。比べるときに「片方にしかない」として出る
+      process.stderr.write(`${s.name}/${colorScheme} 失敗: ${String(e).split('\n')[0]}\n`);
+    }
+    await page.close();
+  }
+}
+await browser.close();
+mkdirSync(`${WORK}/styles`, { recursive: true });
+writeFileSync(`${WORK}/styles/${TAG}.json`, JSON.stringify(result, null, 2));
+```
+
+要素の名前は、セレクタ、そのセレクタの中の順番、文字列でできている。同じ操作をすれば両方で同じ名前になる。今回の変更で要素が増えたり減ったりしたなら、比べるのは両方にある要素だけになる（片方にしかない要素は一覧に出る）。
+
+書き出したら、ベース同士を 2 回書き出して差分が出ないことを先に確かめる（比べ方の誤りを潰す）。それからベースと作業ツリーを比べる。
+
+```sh
+mkdir -p "$WORK/review"
+node $SKILL/scripts/diff-styles.mjs "$WORK/styles/base.json" "$WORK/styles/head.json" --md | tee "$WORK/review/styles-diff.md"
+```
+
+終了コードは 0 なら差分なし、1 なら差分あり、2 なら読めなかったか、比べられた要素が 0 件（状態や要素の名前がそろっていない）。`--md` を外すと JSON で出る（`grouped` が表と同じまとめ、`diffs` が状態ごとの全件）。
+
+差分は、要素・プロパティ・ベースの値・作業ツリーの値の表にする（スクリプトの出力をそのまま使う）。同じ変化は状態とテーマをまたいで 1 行にまとまる。`outline-color`、`text-decoration-color`、`caret-color` は既定で文字色に従うので、`color` と一緒に変わったなら 1 つの変化として読む。
+
+**判定の扱い。**
+
+| 結果 | 扱い |
+|---|---|
+| 「見た目は変わらない」とする変更で、差分が出た | 要素・プロパティ・両方の値の表を証拠に、warning（判断が要る）。意図した変化か、直すかを人が決める。変化が要件の操作を妨げる（文字が背景と同じ色で読めない、フォーカスリングが消えた）なら、ほかの指摘と同じく blocker |
+| 差分が出たが、見た目に表れない（透明な影が 1 つ増えた、同じ色の表記が変わった） | スクリーンショットで同じに見えることを確かめ、note |
+| 差分なし | 比べた範囲（状態とテーマの組の数、要素の数、プロパティの数）を添えて、「見た目は同じ」と確かめた証拠にする。比べなかった状態や画面は「未確認」に書く |
+| 要件が見た目の変更を求めている | 求められた要素とプロパティの差分は要件どおりかを確かめる。それ以外の差分は、上の「差分が出た」と同じに扱う |
+
+スクリーンショットは補助に使う。表の要素を撮って並べると、利用者が変化の大きさを判断しやすい。
+
+終わったら、起動したサーバーを止め、上の「終わったら片付ける」のとおりにベースの worktree を消す。書き出した `$WORK/styles/` と差分の表は証拠として残す。
+
 ## 壊して確かめる・直して確かめる
 
 テストが振る舞いの破壊に気づくか（段階 4 の代替手順）、考えた修正で本当に直るか（FIX を出す前）を確かめるときは、ソースのコピーの上で行う。

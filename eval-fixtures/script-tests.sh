@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# dokumi のスクリプト（detect-project.mjs、scan-diff.mjs）と、試験ケースの土台を作る setup-case.sh の試験。一時ディレクトリに小さなリポジトリを作って実行する。
+# dokumi のスクリプト（detect-project.mjs、scan-diff.mjs、diff-styles.mjs）と、試験ケースの土台を作る setup-case.sh の試験。一時ディレクトリに小さなリポジトリを作って実行する。
 # 使い方: bash eval-fixtures/script-tests.sh [scripts ディレクトリ]（省略時はこのリポジトリのスキル）
 set -u
 SK=$(cd "${1:-$(dirname "$0")/../.claude/skills/dokumi/scripts}" && pwd) || exit 2
@@ -146,4 +146,26 @@ ok "setup: 目印はコミットしない" "$(git -C "$E" ls-files .dokumi-eval-
 bash "$FX/setup-case.sh" "$S/case" "$E" "$S/tpl" >/dev/null 2>&1; code=$?
 ok "setup: 前に作った土台のディレクトリでは、作り直せる" "$code $(git -C "$E" branch --show-current) $(git -C "$E" rev-list --count main)" "0 feature 1"
 rm -rf "$S"
+# diff-styles.mjs: ベースと作業ツリーの計算後のスタイルを比べる
+T="$W/styles"; mkdir -p "$T"
+cat > "$T/base.json" <<'JSON'
+{"contact:default/light":{".btn #1 送信":{"color":"rgb(255, 255, 255)","outline-color":"rgb(255, 255, 255)"},"nav #0":{"color":"rgb(31, 35, 40)"}},
+ "contact:default/dark":{".btn #1 送信":{"color":"rgb(255, 255, 255)","outline-color":"rgb(255, 255, 255)"},"nav #0":{"color":"rgb(31, 35, 40)"}}}
+JSON
+sed 's/"color":"rgb(255, 255, 255)"/"color":"rgb(248, 249, 250)"/g' "$T/base.json" > "$T/head.json"
+out=$(node "$SK/diff-styles.mjs" "$T/base.json" "$T/head.json"); code=$?
+ok "styles: 差分があれば終了コード 1" "$code" 1
+ok "styles: 変わった要素・プロパティ・両方の値を出す" "$(echo "$out" | node -e 'const s=JSON.parse(require("fs").readFileSync(0));console.log(s.grouped.map(g=>[g.element,g.property,g.base,g.head].join("|")).join(","))')" ".btn #1 送信|color|rgb(255, 255, 255)|rgb(248, 249, 250)"
+ok "styles: 同じ変化を状態とテーマをまたいで 1 行にまとめる" "$(echo "$out" | node -e 'const s=JSON.parse(require("fs").readFileSync(0));console.log(s.grouped[0].snapshots.join(",")+" "+s.diffs.length)')" "contact:default/light,contact:default/dark 2"
+ok "styles: 比べた範囲を数える" "$(echo "$out" | node -e 'const s=JSON.parse(require("fs").readFileSync(0));const c=s.compared;console.log([c.snapshots,c.elements,c.properties].join(","))')" "2,4,6"
+ok "styles: --md は差分の表を出す" "$(node "$SK/diff-styles.mjs" "$T/base.json" "$T/head.json" --md | grep -c '^| .btn #1 送信 | color | `rgb(255, 255, 255)` | `rgb(248, 249, 250)` |')" 1
+node "$SK/diff-styles.mjs" "$T/base.json" "$T/base.json" >/dev/null; code=$?
+ok "styles: 差分がなければ終了コード 0" "$code" 0
+echo '{"contact:default/light":{"nav #0":{"color":"x"}}}' > "$T/other.json"
+ok "styles: 片方にしかない要素と状態を出す（差分ありとして扱う）" "$(node "$SK/diff-styles.mjs" "$T/base.json" "$T/other.json" | node -e 'const s=JSON.parse(require("fs").readFileSync(0));console.log(s.missingElements.map(m=>m.element+":"+m.only).join(",")+" "+s.missingSnapshots.map(m=>m.snapshot+":"+m.only).join(","))')" ".btn #1 送信:base contact:default/dark:base"
+echo '{"home:default/light":{"main #0":{"color":"x"}}}' > "$T/nomatch.json"
+node "$SK/diff-styles.mjs" "$T/base.json" "$T/nomatch.json" >/dev/null; code=$?
+ok "styles: 比べられた要素が 0 件なら、差分なしにせず終了コード 2" "$code" 2
+echo '[]' > "$T/bad.json"; node "$SK/diff-styles.mjs" "$T/base.json" "$T/bad.json" >/dev/null; code=$?
+ok "styles: 形の違う入力は終了コード 2" "$code" 2
 rm -rf "$W"; exit $fail
