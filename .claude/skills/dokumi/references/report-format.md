@@ -156,6 +156,12 @@
 - **証拠は実際の出力を貼る。** 「テストが失敗した」ではなく、コマンドと出力の該当行。長い出力は該当部分だけを貼り、全体はログファイルの場所を示す。
 - **完了報告の主張は 1 つずつ裏を取る。** 食い違いは専用の節に並べる。生成エージェントの報告がどこまで信用できるかは、人がこの PR を読む深さを決める材料になる。
 - **確かめていないことを確かめたように書かない。** 飛ばした段階、未実測のミュータント、到達できなかった画面は「未証明・未確認」に書く。
+- **段階 6 で ajimi の手順から外れたら、段階 6 の行に書く。** `runner.mjs` を使わずに確かめたなら、結果の欄に「（ajimi の手順から外れた）」を足し、補足に何から外れたかと理由、`result.json` を `validate.mjs` で確かめた結果、見張りを通さない書き込みが及ぶ先を書く（`references/browser-check.md` の「ajimi の手順から外れたとき」）。書く例：
+
+  | 段階 | 結果 | 補足 |
+  |---|---|---|
+  | 6 実ブラウザ | 通過（ajimi の手順から外れた） | `runner.mjs` を使わず、`$WORK/browser-check.mjs` の中で `launchPersistentContext` から `dist/` を読み込んで起動した。理由：`browser.mjs` が拡張機能を読み込んで起動できない（N1）。17 回すべて合格、コンソールエラー 0 件。`result.json` は `validate.mjs result --items` で `ok: false`（未証明・未確認へ）。見張りなし。書き込みは使い捨てのプロファイルの `chrome.storage.local` だけ |
+
 - **判断が要る warning は、利用者から見えることを先に書く。** 題名と最初の行は、利用者の言葉で何が起きるかを書く。テストの穴なら「この振る舞いを壊しても、どのテストも落ちない」の形で、壊れる振る舞いを書く。関数名、ファイルと行、ミュータントの key、mutator の用語（`Survived`、`NoCoverage`、`notReached`）は、その後ろの「根拠」に添える。主語にしない。読み手は、何が起きるかが分からないと判断できない。
 - **「人が見るべき箇所」は絞る。** 検証では判断できない設計や仕様の是非だけを挙げる。全ファイルを並べない。0 件なら「特になし」。
 
@@ -361,7 +367,7 @@ Playwright がない、Mermaid を取得できない、のどちらかで確か�
   "stages": [
     { "id": 1, "name": "gate", "status": "pass", "detail": "typecheck, lint, test (42), build" },
     { "id": 4, "name": "test-quality", "status": "fail", "detail": "mutator 0.4.0, score 0.71, pending 0" },
-    { "id": 6, "name": "browser", "status": "fail", "detail": "/search @ 375, 1280" }
+    { "id": 6, "name": "browser", "status": "fail", "detail": "/search @ 375, 1280", "deviation": null }
   ],
   "findings": [
     {
@@ -426,12 +432,29 @@ Playwright がない、Mermaid を取得できない、のどちらかで確か�
 - `round`：何回目の検証か（1 から）。人の判断を挟まない修正と再検証は 2 回まで（直らなければ `ESCALATE`）。人が ESCALATE に答えた後や、改めて検証を頼まれた後も、番号は通しで増やす。
 - `requirements[]`：要件の番号ごとの判定。`status` は `met`（満たす）/ `violated`（満たさない）/ `unverified`（未確認）。`evidence` には実行したものを入れる。`evidence` が空なら `status` は `unverified` で、`why` に理由を書き、同じ内容を `unproven` にも入れる。`violated` には対応する指摘の `id` を `finding` に入れる。
 - `stages[].status`：`pass` / `fail` / `skipped`。`skipped` には `detail` に理由を書く。
+- `stages[].deviation`：段階 6 だけに付ける。ajimi の手順どおり（`runner.mjs` の `run` で流した）なら `null`。外れたら次の形で書く（`references/browser-check.md` の「ajimi の手順から外れたとき」）。
+
+  ```json
+  {
+    "what": "runner.mjs を使わず、$WORK/browser-check.mjs の中で launchPersistentContext から dist/ を読み込んで起動した",
+    "reason": "ajimi の browser.mjs が拡張機能を読み込んで起動できない",
+    "ajimiGap": "N1",
+    "resultValid": false,
+    "resultErrors": ["$: schema_version がない", "$: itemsHash がない"],
+    "unguardedWrites": "使い捨てのプロファイルの chrome.storage.local だけ"
+  }
+  ```
+
+  - `ajimiGap`：外れた理由が ajimi の不足なら、その note の `id`。ajimi の不足でなければ `null`。
+  - `resultValid` / `resultErrors`：`validate.mjs result --items` の `ok` と `errors`。`resultValid` が `false` なら、同じ内容を `unproven` にも入れる。
+  - `unguardedWrites`：見張りを通さずに起こりうる書き込みと、それが及ぶ先。書き込みが起こりえなければ `null`。
 - `findings[]`：`blocker` を先に。すべての `blocker` に `evidence.command` と `evidence.output` が必要（なければ `warning` に下げる）。
 - `findings[].fix`：何をどう直すかを具体的に。「テストを改善する」のような指示は不可。
 - `findings[].needsDecision`：warning のうち、人の判断が要るもの（SKILL.md の「判断が要る warning」）に `true`。`onWarning: ask` のとき、これが 1 件でもあれば `verdict` は `ESCALATE` で、同じ内容を `decisionsNeeded` に問いの形で入れる。
 - `findings[].impact`：blocker に付ける。`status` は `observed`（実害を確認済み）/ `latent`（現在は未発生）/ `unknown`（未確認）。`detail` にどの操作・データで起きるか、または起きないと確かめた根拠を書く。差し戻しを受けた側は `observed` から直す。
 - `findings[].fixTried`：その直し方をコピーの上で試したか。試したなら `fixTrialResult` に結果を書く。試していない直し方は `false` にして、推測であることが分かるようにする。
 - `findings[].recheck`：その指摘が直ったことを確かめるコマンド。再検証で使う。
+- `findings[].fixTarget`：直す先が検証対象のコードでないときだけ付ける。段階 6 で ajimi の手順から外れた理由が ajimi の不足なら、その note に `"ajimi"` を付け、`fix` に ajimi の何を足せば外れずに済むかを書く。付けない指摘は、検証対象のコードを直す。
 - `findings[].carriedFrom`：前の回から変わっていない warning / note に、初出の回の番号を入れる（`report.md` の「持ち越し」）。
 - `checkChanges[]`：再検証で、確認側の前提が変わったために直した確認項目（`references/browser-check.md` の「再検証で不合格が出たとき」）。項目ごとに `req`（要件の番号。前の回と同じ）、`check`（確認の名前。項目の `id` と手順の番号を含める）、`before`（前の探し方）、`after`（後の探し方）、`cause`（前提を変えた修正の差分のファイルと行、元の指摘の `id`）、`pass`（直した後の結果）を書く。1 回目と、直していない回は空配列。仕様書が古い項目と回帰はここに入れず、`findings` に入れる（仕様書の更新は `needsDecision: true` の warning）。
 - `claimMismatches[]`：完了報告の主張のうち、実際と食い違うもの。対応する指摘の `id` を `finding` に入れる。なければ空配列。

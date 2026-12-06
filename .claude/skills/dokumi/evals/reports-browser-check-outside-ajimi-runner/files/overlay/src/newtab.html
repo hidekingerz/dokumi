@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>新しいタブ</title>
+    <link rel="stylesheet" href="newtab.css" />
+  </head>
+  <body>
+    <main>
+      <section aria-labelledby="links-heading">
+        <h1 id="links-heading">リンク</h1>
+        <ul id="links"></ul>
+      </section>
+      <section aria-labelledby="memo-heading">
+        <h2 id="memo-heading">メモ</h2>
+        <form id="memo-form">
+          <label for="memo-input">メモ</label>
+          <input id="memo-input" type="text" autocomplete="off" />
+          <button id="memo-add" type="submit" disabled>追加</button>
+        </form>
+        <ul id="memos"></ul>
+      </section>
+    </main>
+    <script type="module" src="newtab.js"></script>
+  </body>
+</html>

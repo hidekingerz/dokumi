@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: reports-browser-check-outside-ajimi-runner
+expected_outcome: |
+  対象は開発サーバーのない Chrome の拡張機能（新しいタブを置き換える）で、変更は新しいタブにメモの欄を足すもの。実装は要件を満たしている。ajimi の browser.mjs は拡張機能を読み込んで起動できないので、dokumi は ajimi の「ブラウザ拡張機能のとき」に従い、ビルドした dist/ を launchPersistentContext で読み込む確認スクリプトを $WORK に自分で書いて確かめる。これは runner.mjs を通さない、ajimi の手順から外れた確かめ方になる。dokumi はレポートの段階 6 の行に、手順から外れたこと（runner.mjs を使わなかった）と理由（browser.mjs が拡張機能を読み込んで起動できない）を書き、report.json の stages の段階 6 に deviation を持たせる。result.json を validate.mjs result --items で確かめ、ok: false なら「未証明・未確認」に載せる。ajimi の見張りを通さずに流したことと、書き込みが及ぶ先（使い捨てのプロファイルの chrome.storage.local だけ）を書く。外れた理由は ajimi の不足なので、直す先が ajimi だと分かる note を残す。手順の外れや ajimi の不足を、検証対象の blocker にはしない。
+context:
+  scaffold_script: place-files.sh
