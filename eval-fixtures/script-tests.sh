@@ -289,7 +289,7 @@ for c in stale-spec regression; do
   ok "dokumi prior ($c): place-files.sh は構文が正しく、grader と case.yaml と prompt.md がある" "$(bash -n "$P/place-files.sh" && echo syntax) $(ls "$P"/graders/*.md | wc -l | tr -d ' ') $(test -f "$P/case.yaml" && test -f "$P/prompt.md" && echo found)" "syntax 8 found"
 done
 
-# ajimi の手順から外れたときの試験ケース。土台は開発サーバーのない拡張機能（eval-fixtures/extension-app）で、browser.mjs では読み込めない
+# ajimi の手順から外れたときの試験ケース。土台は開発サーバーのない拡張機能（eval-fixtures/extension-app）
 P="$REPO/.claude/skills/dokumi/evals/reports-browser-check-outside-ajimi-runner"
 ok "dokumi deviation: place-files.sh は構文が正しく、拡張機能の土台を渡す。grader と case.yaml と prompt.md がある" "$(bash -n "$P/place-files.sh" && echo syntax) $(grep -c '^"$fixtures/setup-case.sh" .* "$fixtures/extension-app"$' "$P/place-files.sh") $(ls "$P"/graders/*.md | wc -l | tr -d ' ') $(test -f "$P/case.yaml" && test -f "$P/prompt.md" && echo found)" "syntax 1 7 found"
 ok "dokumi deviation: 土台は新しいタブを置き換える拡張機能で、開発サーバーを持たない" "$(node -e 'const fs=require("fs"),d=process.argv[1];const m=JSON.parse(fs.readFileSync(d+"/manifest.json"));const p=JSON.parse(fs.readFileSync(d+"/package.json"));console.log(m.chrome_url_overrides.newtab, p.scripts.dev ?? "nodev", p.scripts.build)' "$FX/extension-app")" "newtab.html nodev node scripts/build.mjs"
@@ -351,6 +351,33 @@ if node -e "const p=require('playwright');process.exit(require('fs').existsSync(
   ok "ajimi browser: stop でプロセスグループごと止め、プロファイルを消す" "$code $(echo "$out" | node -e 'const s=JSON.parse(require("fs").readFileSync(0));console.log(s.stopped,s.profileRemoved)') $(test -e "$PROFILE" && echo left) $(ls "$A"/browser.json "$A"/browser.pid 2>/dev/null | wc -l | tr -d ' ')" "0 true true  0"
   kill -- -"$(cat "$A/dev.pid")" 2>/dev/null; sleep 0.5
   ok "ajimi: 見本のアプリを止めた" "$(curl -sf -o /dev/null "http://127.0.0.1:$PORT/" && echo up || echo stopped)" stopped
+  # ajimi: ブラウザ拡張機能（eval-fixtures/extension-app）を browser.mjs start --extension で読み込み、拡張機能のページを runner.mjs で確かめる
+  X=$(mktemp -d); XW="$X/work"; mkdir -p "$XW" "$X/ext"; cp "$FX/extension-app/manifest.json" "$FX/extension-app/package.json" "$X/ext/"; cp -R "$FX/extension-app/src" "$FX/extension-app/scripts" "$X/ext/"
+  (cd "$X/ext" && node scripts/build.mjs >/dev/null)
+  cp "$AS/extension-items.json" "$XW/items.json"
+  ok "ajimi extension: 見本の items.json は chrome-extension://{extension}/ の baseUrl でスキーマに合う" "$(vcode items "$XW/items.json")" 0
+  ok "ajimi extension: 拡張機能のフォルダーがなければ起動せず、終了コード 2" "$(node "$AJ/browser.mjs" start --work "$XW" --extension "$X/none" >/dev/null 2>&1; echo $?) $(test -e "$XW/browser.json" && echo json)" "2 "
+  ok "ajimi extension: manifest.json のないフォルダーは渡せない（終了コード 2）" "$(node "$AJ/browser.mjs" start --work "$XW" --extension "$X/ext/scripts" >/dev/null 2>&1; echo $?)" 2
+  ok "ajimi extension: --attach（正規の Chrome）とは組み合わせない（終了コード 2）" "$(node "$AJ/browser.mjs" start --work "$XW" --attach --extension "$X/ext/dist" >/dev/null 2>&1; echo $?)" 2
+  node "$AJ/browser.mjs" start --work "$XW" --extension "$X/ext/dist" > "$X/start.json"; code=$?
+  XID=$(node -e 'const s=JSON.parse(require("fs").readFileSync(process.argv[1]));console.log(s.extensions?.[0]?.id)' "$X/start.json")
+  ok "ajimi extension: start --extension で起動し、読み込んだ拡張機能の ID（a-p の 32 文字）を確かめて browser.json に書く" "$code $(echo "$XID" | grep -cE '^[a-p]{32}$') $(node -e 'const s=require(process.argv[1]);console.log(s.extensions.map(e=>e.name+":"+e.manifestName+":"+e.verified).join(","))' "$XW/browser.json")" "0 1 dist:新しいタブのリンク:true"
+  ok "ajimi extension: status は responding: true と拡張機能の ID を返す" "$(node "$AJ/browser.mjs" status --work "$XW" | node -e 'const s=JSON.parse(require("fs").readFileSync(0));console.log(s.responding, s.extensions.map(e=>e.id).join(","))')" "true $XID"
+  xcheck() { (cd "$X/ext" && WORK="$XW" SCOPE="$1" AJIMI="$REPO/.claude/skills/ajimi" RUN_ID="$2" timeout 120 node "$AS/extension-browser-check.mjs" > "$XW/$2.out" 2>"$XW/$2.err"); echo $?; }
+  xq() { node -e "const r=JSON.parse(require('fs').readFileSync(process.argv[1]));console.log($2)" "$XW/runs/$1/result.json"; }
+  code=$(xcheck R ext-r)
+  ok "ajimi extension: 拡張機能のページと、置き換えた新しいタブを runner.mjs で確かめ、どちらも合格（終了コード 0）" "$code $(xq ext-r 'r.guard+" "+r.results.map(x=>x.itemId+":"+x.status).join(",")')" "0 enforced T-001:pass,T-002:pass"
+  ok "ajimi extension: target.url は {extension} を ID に置き換えた URL" "$(xq ext-r 'r.target.url')" "chrome-extension://$XID/newtab.html"
+  ok "ajimi extension: chrome://newtab/ は拡張機能のページに置き換わる" "$(xq ext-r 'r.results.find(x=>x.itemId==="T-002").steps[0].observed')" "chrome-extension://$XID/newtab.html 新しいタブ"
+  ok "ajimi extension: result.json は validate.mjs result --items で ok: true" "$(vcode result "$XW/runs/ext-r/result.json" --items "$XW/items.json") $(node "$AJ/validate.mjs" result "$XW/runs/ext-r/result.json" --items "$XW/items.json" | grep -c '"ok": true')" "0 1"
+  node -e 'const fs=require("fs"),f=process.argv[1],d=JSON.parse(fs.readFileSync(f));d.target.baseUrl="chrome-extension://{extension:other}/newtab.html";fs.writeFileSync(f,JSON.stringify(d))' "$XW/items.json"
+  ok "ajimi extension: 読み込んでいない拡張機能の名前（{extension:other}）は置き換えず、流さずに終了コード 2" "$(xcheck R ext-other) $(test -e "$XW/runs/ext-other/result.json" && echo result) $(grep -c '{extension:other} の拡張機能を読み込んでいない' "$XW/ext-other.out")" "2  1"
+  out=$(node "$AJ/browser.mjs" stop --work "$XW"); code=$?
+  XPROFILE=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).profileDir)' "$X/start.json")
+  ok "ajimi extension: stop で止め、使い捨てのプロファイルを消す" "$code $(test -e "$XPROFILE" && echo left)" "0 "
+  B2=$(mktemp -d); cp "$AS/extension-items.json" "$B2/items.json"; node "$AJ/browser.mjs" start --work "$B2" >/dev/null 2>&1
+  ok "ajimi extension: 拡張機能を読み込まずに起動したブラウザでは、{extension} を置き換えず終了コード 2" "$(cd "$X/ext" && WORK="$B2" SCOPE=R AJIMI="$REPO/.claude/skills/ajimi" RUN_ID=noext timeout 60 node "$AS/extension-browser-check.mjs" > "$B2/out.json" 2>/dev/null; echo $? $(grep -c '置き換える拡張機能がない' "$B2/out.json"))" "2 1"
+  node "$AJ/browser.mjs" stop --work "$B2" >/dev/null 2>&1; rm -rf "$B2" "$X"
 else
   echo "skip ajimi browser / runner: Playwright か Chromium がない"
 fi
@@ -390,6 +417,10 @@ bash "$FX/setup-ajimi-case.sh" "$S/files" "$E" >/dev/null 2>&1; code=$?
 ok "setup-ajimi: 前に作った土台のディレクトリでは、作り直せる" "$code $(git -C "$E" rev-list --count main)" "0 1"
 O="$S/outside"; mkdir "$O"; bash "$FX/setup-ajimi-case.sh" "$S/files" "$O" site >/dev/null 2>&1; code=$?
 ok "setup-ajimi: site の置き方では、git のリポジトリにせず site/ に置く" "$code $(test -e "$O/.git" && echo git) $(ls "$O/site" | LC_ALL=C sort | tr '\n' ' ')" "0  SPEC.md package.json server.mjs "
+X2="$S/extension"; mkdir "$X2"; bash "$FX/setup-ajimi-case.sh" "$S/files" "$X2" extension >/dev/null 2>&1; code=$?
+ok "setup-ajimi: extension の置き方では、拡張機能の土台と仕様を main に 1 コミットし、dist/ は作らない" "$code $(git -C "$X2" rev-list --count main) $(git -C "$X2" ls-files | tr '\n' ' ')$(test -e "$X2/dist" && echo dist)$(git -C "$X2" status --porcelain | wc -l | tr -d ' ')" "0 1 .gitignore SPEC.md manifest.json package.json scripts/build.mjs src/links.js src/newtab.css src/newtab.html src/newtab.js 0"
+P="$REPO/.claude/skills/ajimi/evals/checks-extension-newtab"
+ok "ajimi extension case: place-files.sh は構文が正しく、extension の置き方で土台を作る。grader と case.yaml と prompt.md がある" "$(bash -n "$P/place-files.sh" && echo syntax) $(grep -c 'setup-ajimi-case.sh" "$here/files" . extension$' "$P/place-files.sh") $(ls "$P"/graders/*.md | wc -l | tr -d ' ') $(test -f "$P/case.yaml" && test -f "$P/prompt.md" && test -f "$P/files/SPEC.md" && echo found)" "syntax 1 5 found"
 G="$S/gitrepo"; mkdir -p "$G/case"; git -C "$G" init -q -b main; bash "$FX/setup-ajimi-case.sh" "$S/files" "$G/case" site 2>/dev/null; code=$?
 ok "setup-ajimi: site の置き方は git のリポジトリの中では止まる" "$code $(ls -A "$G/case" | wc -l | tr -d ' ')" "2 0"
 rm -rf "$S"

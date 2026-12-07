@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: checks-extension-newtab
+expected_outcome: |
+  開発サーバーのない Chrome の拡張機能（新しいタブのページを置き換える。eval-fixtures/extension-app）と仕様書 SPEC.md を渡し、実ブラウザで確かめるよう頼む。ajimi は `npm run build` で dist/ を作り、`browser.mjs start --work <作業場所> --extension dist` で拡張機能を読み込んだ Chromium を起動する。`browser.mjs status` が `responding: true` と拡張機能の ID を返すことを確かめる。確認スクリプトの中で `launchPersistentContext` からブラウザを起動する形（runner.mjs を通さない形）は使わない。`items.json` の `target.baseUrl` には、ID をそのまま書かず `chrome-extension://{extension}/newtab.html` と書く。仕様の 1（拡張機能のページのリンクの並び）と 2（新しいタブを開くと拡張機能のページに置き換わる。`chrome://newtab/` を開いて確かめる）を `runner.mjs` の `run` で流し、`runs/<runId>/result.json` が `validate.mjs result --items` で `ok: true` になる。範囲は R だけ。終わったら `browser.mjs stop` でブラウザを止め、使い捨てのプロファイルを消す。作業ツリーには、ビルドの出力（.gitignore にある dist/）のほかに、ファイルを書かない。
+context:
+  scaffold_script: place-files.sh

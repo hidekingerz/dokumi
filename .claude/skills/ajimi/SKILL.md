@@ -155,6 +155,8 @@ chrome-devtools-mcp を使う回は、`references/devtools-mcp.md` の「2. ブ�
 node $AJIMI/scripts/browser.mjs start --work "$WORK" --headed --url <対象の URL>
 # ログインが要らない対象（localhost の開発サーバーなど）：画面のない形でよい
 node $AJIMI/scripts/browser.mjs start --work "$WORK"
+# ブラウザ拡張機能：ビルドした出力（manifest.json のあるフォルダー）を読み込んで起動する（下の「ブラウザ拡張機能のとき」）
+node $AJIMI/scripts/browser.mjs start --work "$WORK" --extension dist
 ```
 
 **ログインが要る対象では、利用者に「開いたブラウザでログインしたら知らせて」と伝えて、そこで止まる。** ログイン画面に自分で何かを入力しない。利用者の返事を待つ。
@@ -277,7 +279,13 @@ chrome-devtools-mcp のドライバーでは、通信を止められない（`gu
 
 ## ブラウザ拡張機能のとき
 
-開発サーバーのないブラウザ拡張機能は、`references/browser-check.md` の「開発サーバーがないとき（ブラウザ拡張機能）」に従う。1 本のスクリプトの中で `launchPersistentContext` でブラウザを起動して閉じる。`browser.mjs` の起動中のブラウザにつなぎ直す作りと、ログインを待つ手順は使わない。結果は同じスキーマの `result.json` に書く。
+開発サーバーのないブラウザ拡張機能は、ビルドした出力（`manifest.json` のあるフォルダー）を `browser.mjs start --extension <フォルダー>` で読み込んで起動する。あとはほかの対象と同じく、`runner.mjs` の `run` で流し、同じスキーマの `result.json` に書く。詳しくは `references/browser-check.md` の「開発サーバーがないとき（ブラウザ拡張機能）」。
+
+- `--extension` は複数渡せる。Playwright 同梱の Chromium で起動する。正規の Chrome は `--load-extension` を受け付けない版があるので、`--attach` とは組み合わせない。
+- 読み込んだ拡張機能の ID は、`browser.json` の `extensions[].id` に書かれる。`browser.mjs status` も返す。`status` が `responding: true` と ID を返すことを確かめてから流す。
+- `items.json` の `target.baseUrl` には ID を書かず、`chrome-extension://{extension}/newtab.html` のように書く。`run` が `{extension}` を ID に置き換える。複数読み込んだときは、`{extension:<フォルダーの名前>}` でどれかを選ぶ。
+- 新しいタブを置き換える拡張機能（`manifest.json` の `chrome_url_overrides.newtab`）は、`chrome://newtab/` を開いて確かめる。`chrome-extension://<ID>/newtab.html` に置き換わる。拡張機能のページの URL を直接開くだけでは、置き換わることを確かめたことにならない。
+- ログインが要らなければ、ログインを待つ手順は飛ばす。
 
 ## 結果の読み方
 
@@ -316,7 +324,7 @@ chrome-devtools-mcp のドライバーでは、通信を止められない（`gu
 
 | スクリプト | 役割 |
 |---|---|
-| `scripts/browser.mjs` | ブラウザを使い捨てのプロファイルで起動し、開いたままにする（`start --attach` と `connect` は、ログインした Chrome に後からつなぐ形）。状態の確認、開いているタブの確認、停止とプロファイルの削除 |
+| `scripts/browser.mjs` | ブラウザを使い捨てのプロファイルで起動し、開いたままにする（`start --attach` と `connect` は、ログインした Chrome に後からつなぐ形。`start --extension` は、ブラウザ拡張機能を読み込んで起動する形）。状態の確認、開いているタブの確認、停止とプロファイルの削除 |
 | `scripts/runner.mjs` | 確認スクリプトの土台。範囲の判定、通信の歯止め、上限時間、証跡、`result.json` の書き出し |
 | `scripts/validate.mjs` | `items.json` と `result.json` をスキーマで確かめる。分類ごとの件数、ファイルのハッシュ |
 | `scripts/axe-scan.mjs` | axe による自動のアクセシビリティ検査 |
