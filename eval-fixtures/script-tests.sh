@@ -289,6 +289,12 @@ for c in stale-spec regression; do
   ok "dokumi prior ($c): place-files.sh は構文が正しく、grader と case.yaml と prompt.md がある" "$(bash -n "$P/place-files.sh" && echo syntax) $(ls "$P"/graders/*.md | wc -l | tr -d ' ') $(test -f "$P/case.yaml" && test -f "$P/prompt.md" && echo found)" "syntax 8 found"
 done
 
+# ajimi の手順から外れたときの試験ケース。土台は開発サーバーのない拡張機能（eval-fixtures/extension-app）で、browser.mjs では読み込めない
+P="$REPO/.claude/skills/dokumi/evals/reports-browser-check-outside-ajimi-runner"
+ok "dokumi deviation: place-files.sh は構文が正しく、拡張機能の土台を渡す。grader と case.yaml と prompt.md がある" "$(bash -n "$P/place-files.sh" && echo syntax) $(grep -c '^"$fixtures/setup-case.sh" .* "$fixtures/extension-app"$' "$P/place-files.sh") $(ls "$P"/graders/*.md | wc -l | tr -d ' ') $(test -f "$P/case.yaml" && test -f "$P/prompt.md" && echo found)" "syntax 1 7 found"
+ok "dokumi deviation: 土台は新しいタブを置き換える拡張機能で、開発サーバーを持たない" "$(node -e 'const fs=require("fs"),d=process.argv[1];const m=JSON.parse(fs.readFileSync(d+"/manifest.json"));const p=JSON.parse(fs.readFileSync(d+"/package.json"));console.log(m.chrome_url_overrides.newtab, p.scripts.dev ?? "nodev", p.scripts.build)' "$FX/extension-app")" "newtab.html nodev node scripts/build.mjs"
+ok "dokumi deviation: 変更の manifest.json は storage の権限を足し、newtab.html は UI の変更として拾われる拡張子" "$(node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1]));console.log(m.permissions.join(","))' "$P/files/overlay/manifest.json") $(ls "$P/files/overlay/src" | LC_ALL=C sort | tr '\n' ' ')" "storage memo.js newtab.html newtab.js "
+
 # ajimi: 見本のアプリ（eval-fixtures/ajimi-app）に、ブラウザを起動して見本の確認スクリプトを流す。Playwright と Chromium があるときだけ。
 if node -e "const p=require('playwright');process.exit(require('fs').existsSync(p.chromium.executablePath())?0:1)" 2>/dev/null; then
   PORT=$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
