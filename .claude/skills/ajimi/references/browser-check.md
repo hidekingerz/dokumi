@@ -96,27 +96,44 @@ curl -sf <url> >/dev/null && echo "まだ動いている" || echo stopped
 
 ブラウザ拡張機能は、ビルドした出力（`manifest.json` のあるディレクトリ）を Chromium に読み込ませて開く。`chrome.bookmarks` などの拡張機能の API も実物が動くので、モックでは再現しない API の規則まで確かめられる。
 
-```js
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { createRequire } from 'node:module';
-// プロジェクトの直下から解決する（スクリプトは作業場所に置くので、import.meta.url からは探さない）
-const { chromium } = createRequire(join(process.cwd(), 'package.json'))('playwright');
+`browser.mjs start` に `--extension <ディレクトリ>` を渡すと、拡張機能を読み込んだブラウザを起動する。ほかの対象と同じく、確認スクリプトは `runner.mjs` の `run` で書く。
 
-const dist = resolve(process.env.DIST ?? 'dist'); // 別の版と比べるときは、その版でビルドした出力を渡す
-const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'ajimi-profile-')), {
-  channel: 'chromium', // Playwright 同梱の Chromium。この指定で、ヘッドレスでも拡張機能が動く
-  headless: true,
-  args: [`--disable-extensions-except=${dist}`, `--load-extension=${dist}`],
-});
-const page = await ctx.newPage();
-await page.goto('chrome://newtab/'); // 新しいタブを置き換える拡張機能の場合。chrome-extension://<id>/newtab.html に移る
+```sh
+npm run build                                                         # dist/ に書き出す（プロジェクトのビルドのしかたに合わせる）
+node $AJIMI/scripts/browser.mjs start --work "$WORK" --extension dist # 複数なら --extension を繰り返す
+node $AJIMI/scripts/browser.mjs status --work "$WORK"                 # responding: true と extensions[].id を確かめる
 ```
 
-- 拡張機能は、プロファイルを指定して起動した場合（`launchPersistentContext`）にだけ読み込める。プロファイルは実行のたびに新しい一時ディレクトリにする。使い回すと、前の実行で作ったブックマークや設定が残る。
-- 製品版の Google Chrome と Edge は `--load-extension` を受け付けない。Playwright 同梱の Chromium を使う。
-- ポップアップやオプションのページは `chrome-extension://<id>/<ページ>.html` を直接開く。id は `ctx.serviceWorkers()` か、開いたページの URL から読む。
+`items.json` の `target.baseUrl` は、ID の代わりに `{extension}` を書く。
+
+```json
+"target": { "baseUrl": "chrome-extension://{extension}/newtab.html", "start": "npm run build", "auth": false }
+```
+
+```js
+// $WORK/browser-check.mjs。baseUrl を渡さなければ、run は items.json の target.baseUrl の {extension} を ID に置き換えて使う
+await run({
+  handlers: {
+    'T-001': async ({ page, act, step, baseUrl }) => {
+      await act(1, '拡張機能のページを開く', baseUrl, () => page.goto(baseUrl)); // chrome-extension://<ID>/newtab.html
+      ...
+    },
+    'T-002': async ({ page, act, step, extensions }) => {
+      // 新しいタブを置き換える拡張機能（chrome_url_overrides.newtab）。chrome://newtab/ を開くと chrome-extension://<ID>/newtab.html に移る
+      await act(1, '新しいタブを開く', 'chrome://newtab/', () => page.goto('chrome://newtab/'));
+      await page.waitForURL(/^chrome-extension:\/\//);
+      step(1, new URL(page.url()).host === extensions[0].id, page.url());
+    },
+  },
+});
+```
+
+- `{extension}` は、読み込んだ拡張機能が 1 つのときに使う。複数のときは `{extension:<ディレクトリの名前>}`（`browser.json` の `extensions[].name`）で選ぶ。読み込んでいない名前や、拡張機能を読み込まずに起動したブラウザでは、`run` は流さずに終了コード 2 で終わる。
+- `browser.mjs` は、Chromium の決まり（`manifest.json` の `key`、なければディレクトリの絶対パス）から ID を求め、起動したブラウザでその ID の `manifest.json` が開けることを確かめてから `browser.json` に書く（`extensions[].verified`）。確かめられなければ、終了コード 1 で終わる。
+- 新しいタブを置き換える拡張機能は、`chrome://newtab/` を開いて、拡張機能のページに置き換わることを確かめる。拡張機能のページの URL を直接開くだけでは、置き換わることを確かめたことにならない。
+- ポップアップやオプションのページは、`new URL('popup.html', baseUrl)` のように `baseUrl` から作った URL を直接開く。`page.goto` に渡す URL の `{extension}` は置き換わらない。
+- プロファイルは、ほかの対象と同じく使い捨てで、`browser.mjs stop` で消える。同じブラウザで流す項目どうしでは、ブックマークや `chrome.storage` が共有される。前の項目が作ったデータに頼らない。
+- 製品版の Google Chrome と Edge は `--load-extension` を受け付けない。`--extension` を渡すと、`browser.mjs` は Playwright 同梱の Chromium で起動する（`AJIMI_CHROMIUM` も使わない）。`--attach` とは組み合わせない。
 - 拡張機能のページは CSP が厳しく、ページへのスクリプトの差し込み（`page.addScriptTag`）は拒否される。`page.evaluate` は使える。
 - 確認に使うデータ（ブックマーク、履歴）は、`page.evaluate` から拡張機能の API を呼んで作る。
 
@@ -205,7 +222,7 @@ await run({
 
 確認が途中で止まると、利用者もエージェントも、終わったのか止まったのか遅いだけなのかを見分けられない（実例：既存の確認スクリプト 3 本と今回の確認を 1 つのコマンドにまとめて流し、結果が返らないまま約 1 時間半が過ぎた。利用者が「まだやってる？」と 2 回尋ねた。下の形に直すと、どれも 2 分以内に終わった）。操作がページのスクリプトを止める不具合（終わらないループなど）もある。Playwright の `page.evaluate` には上限がないので、そのまま待つと戻ってこない。
 
-`runner.mjs` の `run` は、次をはじめから守る。自分で確認スクリプトの土台を書くとき（ブラウザ拡張機能など）も、同じ形にする。
+`runner.mjs` の `run` は、次をはじめから守る。自分で確認スクリプトの土台を書くとき（WebKit や Firefox で確かめるときなど）も、同じ形にする。
 
 - **項目ごとに上限時間を付ける。** 目安は項目ごとに 60 秒（`SECTION_MS`）、ブラウザへの 1 回の命令（待つ、押す、閉じる）ごとに 5 秒（`STEP_MS`、`page.setDefaultTimeout`）。上限を過ぎた項目は `timeout` にして、次の項目に進む。ほかの項目の結果は捨てない。重い操作を繰り返す項目（ページ送りを 8 回押す、など）は、繰り返しごとの時間も `save('measurement', ...)` で残す。
 - **項目の始まりと結果を 1 行ずつ標準エラー出力に書く。** `[3/12] desktop T-007 複数選択して一括移動 …` で始め、`[3/12] desktop T-007 複数選択して一括移動 … ok 2.1s` で終える。結果は `ok`、`NG <件数> 件`、`時間切れ`、`blocked`、`not-reached` のどれか。止まったときに、どの項目で止まったかが出力から分かる。
@@ -227,7 +244,7 @@ curl -sf -o /dev/null <url> && echo "応答あり" || echo "応答なし"
 - ブラウザは `browser.mjs start` が、確認スクリプトとは別のプロセスグループで起動する。確認スクリプトが `KILL` で止まっても、ブラウザは残る（ログインも保たれる）。PID は `$WORK/browser.pid` にあり、`browser.mjs` はそれで確かめて止める。プロセスの一覧から名前で探さない（「サーバーの状態を確かめる」と同じ理由）。
 - ログインが要る回でブラウザを止めたら、起動し直して利用者にログインし直してもらってから、残りの項目を流す。
 - サーバーが応答しなければ、ログの末尾を読んでから、「サーバーを起動する」の手順で起動し直す。
-- ブラウザ拡張機能（`launchPersistentContext`）では、スクリプトの中でブラウザを起動するので、`browser.mjs` の PID を使えない。外側の `timeout` は `TERM` で止め（Playwright がブラウザを閉じる）、残っていないことを確かめられなかったら、利用者に伝える。
+- WebKit や Firefox で確かめるとき（`webkit.launch()` など）は、スクリプトの中でブラウザを起動するので、`browser.mjs` の PID を使えない。外側の `timeout` は `TERM` で止め（Playwright がブラウザを閉じる）、残っていないことを確かめられなかったら、利用者に伝える。
 
 時間切れになった項目は、まず確認側を疑う（待つ要素の誤り、URL の誤り）。その項目だけを上限を延ばして（`SECTION_MS`）流し直し、操作の直後に `Promise.race([page.evaluate(() => true), new Promise((r) => setTimeout(r, 5000, 'timeout'))])` が `true` を返すかを見る。返らなければ、ページのスクリプトが止まっている。それを証拠に、その項目の `timeout` を不具合として返す。返るなら、待ち方か要素の指定が誤っている。確認スクリプトを直して流し直す。
 
@@ -459,7 +476,7 @@ props やデータ次第の状態（0 件、大量、長い文字列）が、ア
 | アクセシビリティ違反 | 項目の処理の中で `axe(状態の名前)` を呼ぶ（`references/axe.md`）。プロジェクトにも環境になければ、作業場所の `tools/` に取得して使う。取得もできないとき（ネットワークに出られない）だけ、`result.json` の `axe.ran` が false になり、理由が `axe.reason` に残る |
 | 長い文字列、大量データ | 入力や `page.route()` の応答で与え、崩れないかをスクリーンショットで確認 |
 | 文字の拡大（仕様が文字の大きさに触れるとき） | モバイル幅で、その要素の `font-size` を測ってから `page.addStyleTag({ content: 'html { font-size: 200% !important }' })` で拡大し、もう一度測ってスクリーンショットを撮る。値が増えなければ `px` で固定されている。切れ（`overflow` が `visible` でない要素で `scrollHeight > clientHeight` か `scrollWidth > clientWidth`。縦だけでなく横も見る）、重なり、横方向のはみ出しをスクリーンショットと値で確かめる。切れは拡大の前後の両方で測り、拡大して初めて出たものだけを数える（100% で既に切れているなら別の指摘で、エンジンによって出たり出なかったりする） |
-| ほかのブラウザのエンジン（利用者が求めたとき） | `browser.mjs` は Chromium だけを起動する。WebKit や Firefox で確かめるときは、ブラウザ拡張機能と同じく、1 本のスクリプトの中で `webkit.launch()` か `firefox.launch()` で起動して閉じる（ログインが要る対象には使えない）。ブラウザがなければ `npx playwright install webkit`（プロジェクトの依存は変わらないが、ダウンロードが要る）。取得できなければ、確かめなかったと利用者に伝える。Playwright の WebKit は Safari そのものではないので、結果には使ったエンジンとバージョンを書く。WebKit は macOS の Safari の既定と同じく、`Tab` でボタンやリンクに止まらない。フォーカスの確認は `locator.focus()` で行い、WebKit で `Tab` が届かないことを不具合にしない |
+| ほかのブラウザのエンジン（利用者が求めたとき） | `browser.mjs` は Chromium だけを起動する。WebKit や Firefox で確かめるときは、1 本のスクリプトの中で `webkit.launch()` か `firefox.launch()` で起動して閉じる（ログインが要る対象には使えない）。ブラウザがなければ `npx playwright install webkit`（プロジェクトの依存は変わらないが、ダウンロードが要る）。取得できなければ、確かめなかったと利用者に伝える。Playwright の WebKit は Safari そのものではないので、結果には使ったエンジンとバージョンを書く。WebKit は macOS の Safari の既定と同じく、`Tab` でボタンやリンクに止まらない。フォーカスの確認は `locator.focus()` で行い、WebKit で `Tab` が届かないことを不具合にしない |
 
 全部を毎回やる必要はない。仕様と項目に関係するものを選ぶ。
 

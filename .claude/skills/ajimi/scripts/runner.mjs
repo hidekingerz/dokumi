@@ -16,6 +16,9 @@
 //     },
 //   });
 //
+// baseUrl を渡さなければ、items.json の target.baseUrl を使う。どちらにも、拡張機能の ID の代わりに {extension}（読み込んだ拡張機能が 1 つのとき）か
+// {extension:<フォルダーの名前>} を書ける（例: chrome-extension://{extension}/newtab.html）。browser.mjs start --extension が browser.json に書いた ID に置き換える。
+//
 // 環境変数: WORK（作業場所。必須）、SCOPE（その回の範囲。例: R、R,C、R,C,U,D。外への影響を入れるなら末尾に +external。必須）、
 //           RUN_ID（省略時は日時）、SECTION_MS（項目ごとの上限。既定 60000）、STEP_MS（ブラウザへの 1 回の命令の上限。既定 5000）、
 //           SHOTS_DIR（スクリーンショットの置き場所。既定は runs/<runId>/shots。dokumi から呼ぶときは $WORK/shots。
@@ -42,6 +45,21 @@ class NotReached extends Error {}
 
 // guard.allow の pattern（URL の glob。** は / をまたぐ、* はまたがない）を正規表現にする
 const globToRegExp = (glob) => new RegExp(`^${glob.split('**').map((part) => part.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^/]*')).join('.*')}$`);
+
+// {extension} と {extension:<フォルダーの名前>} を、browser.json の extensions の ID に置き換える。置き換えられなければ例外
+export function resolveExtensionUrl(url, extensions = []) {
+  if (typeof url !== 'string') return url;
+  return url.replace(/\{extension(?::([^}]*))?\}/g, (whole, name) => {
+    if (!extensions.length) throw new Error(`${whole} を置き換える拡張機能がない（browser.mjs start --extension <フォルダー> で起動する）`);
+    if (name === undefined) {
+      if (extensions.length > 1) throw new Error(`拡張機能を ${extensions.length} つ読み込んだので、{extension} ではどれか決まらない。{extension:<フォルダーの名前>}（${extensions.map((e) => e.name).join('、')}）で書く`);
+      return extensions[0].id;
+    }
+    const e = extensions.find((x) => x.name === name);
+    if (!e) throw new Error(`${whole} の拡張機能を読み込んでいない（読み込んだのは ${extensions.map((x) => x.name).join('、')}）`);
+    return e.id;
+  });
+}
 
 export function parseScope(text) {
   if (!text) return null;
@@ -78,6 +96,8 @@ export async function run(opts) {
   const session = readSession(work);
   if (!session) fail('ブラウザが起動していない（browser.mjs start で起動する）');
   if (!(await responding(session.cdpUrl)).ok) fail('ブラウザが応答しない（browser.mjs status で確かめる）');
+  let baseUrl;
+  try { baseUrl = resolveExtensionUrl(opts.baseUrl ?? items.target.baseUrl, session.extensions ?? []); } catch (e) { fail(e.message); }
   const pw = loadPlaywright(work);
   if (!pw) fail('Playwright がない');
   const browser = await pw.chromium.connectOverCDP(session.cdpUrl, { timeout: 15_000 });
@@ -188,7 +208,7 @@ export async function run(opts) {
         return e.path;
       };
       const api = {
-        page, item, condition, baseUrl: opts.baseUrl, runDir,
+        page, item, condition, baseUrl, runDir, extensions: session.extensions ?? [],
         // 手順 n の操作。操作の間に出た通信を記録し、通信から CRUD を付ける
         act: async (stepN, action, target, fn) => {
           needStep('act', stepN);
@@ -289,7 +309,7 @@ export async function run(opts) {
     guard,
     scope,
     target: {
-      url: opts.baseUrl ?? '',
+      url: baseUrl ?? '',
       conditions,
       browser: { name: 'chromium', version: browser.version?.() ?? session.browser ?? 'unknown', headless: session.headless },
     },

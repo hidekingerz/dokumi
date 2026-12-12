@@ -143,8 +143,8 @@ chrome-devtools-mcp のドライバーでは、どの回も通信を止められ
 - service worker が裏で出す通信（バックグラウンド同期など）は、範囲が R だけの回でも止められない。
 - ブラウザは Chromium（chrome-devtools-mcp では Chrome）。WebKit や Firefox で確かめるときは、Playwright のドライバーで、ログインの要らない対象に限られる。
 - chrome-devtools-mcp のドライバーでは、ブラウザと使い捨てのプロファイルは Claude Code のセッションが終わると閉じて消える。上限時間は付かず、目安（項目ごとに 60 秒）で進める。
-- ブラウザ拡張機能は、ビルドした出力を読み込んで開く。ログインを待つ手順は使わない。
+- ブラウザ拡張機能は、ビルドした出力を `browser.mjs start --extension <フォルダー>` で読み込んで開く。Playwright 同梱の Chromium を使う（正規の Chrome は、拡張機能を読み込む引数を受け付けない版がある）。項目の一覧の URL には、拡張機能の ID の代わりに `chrome-extension://{extension}/newtab.html` のように書ける。新しいタブを置き換える拡張機能は、`chrome://newtab/` を開いて、置き換わることを確かめる。
 
 ## スクリプトの試験
 
-`bash eval-fixtures/script-tests.sh` に、ajimi の試験も入っている。項目の一覧と結果の JSON の確かめ方（`validate.mjs`）、ブラウザの起動と後片付け（`browser.mjs`）、範囲と通信の歯止め、確認スクリプトの引数の誤りをその項目の不合格にすること（`runner.mjs`。依存のない見本のアプリ `eval-fixtures/ajimi-app` に流す）、試験ケースの土台を作る `setup-ajimi-case.sh` を確かめる。Playwright と Chromium がない環境では、ブラウザを使う試験を飛ばす。
+`bash eval-fixtures/script-tests.sh` に、ajimi の試験も入っている。項目の一覧と結果の JSON の確かめ方（`validate.mjs`）、ブラウザの起動と後片付け（`browser.mjs`）、範囲と通信の歯止め、確認スクリプトの引数の誤りをその項目の不合格にすること（`runner.mjs`。依存のない見本のアプリ `eval-fixtures/ajimi-app` に流す）、拡張機能を読み込んだ起動と `{extension}` の置き換え（見本の拡張機能 `eval-fixtures/extension-app` に流す）、試験ケースの土台を作る `setup-ajimi-case.sh` を確かめる。Playwright と Chromium がない環境では、ブラウザを使う試験を飛ばす。

@@ -96,7 +96,7 @@ ajimi の手順のうち、次は dokumi から使うときに決まっている
 
 ### サーバー
 
-`project.json` の `commands.dev` を、`$AJIMI/references/browser-check.md` の「サーバーを起動する」のとおりに、自分のプロセスグループで起動する（PID は `$WORK/dev.pid`、ログは `$WORK/dev-server.log`）。開発サーバーのないプロジェクト（ブラウザ拡張機能など）も、同じファイルの「開発サーバーがないとき」に従う。
+`project.json` の `commands.dev` を、`$AJIMI/references/browser-check.md` の「サーバーを起動する」のとおりに、自分のプロセスグループで起動する（PID は `$WORK/dev.pid`、ログは `$WORK/dev-server.log`）。開発サーバーのないプロジェクト（ブラウザ拡張機能など）も、同じファイルの「開発サーバーがないとき」に従う。ブラウザ拡張機能は、ビルドした出力を `browser.mjs start --extension <フォルダー>` で読み込んで起動し、`items.json` の `target.baseUrl` を `chrome-extension://{extension}/<ページ>.html` の形で書く。
 
 サーバーが動いているかは、PID ファイルの PID への `kill -0` と、`curl -sf <url>` だけで確かめる。`ps eww` のように環境変数を表示するもの、`pgrep -fl` / `pgrep -a` のようにコマンドラインを表示するもの、`/proc/<pid>/environ` や `/proc/<pid>/cmdline` の読み出しは使わない。秘密の値がログに残る。止めるときも PID ファイルの PID で止め、名前で探さない。
 
@@ -124,6 +124,7 @@ ajimi の手順のうち、次は dokumi から使うときに決まっている
 
 ```sh
 node "$AJIMI/scripts/browser.mjs" start --work "$WORK"   # 使い捨てのプロファイルで起動し、PID を $WORK/browser.pid に書く
+node "$AJIMI/scripts/browser.mjs" start --work "$WORK" --extension dist   # ブラウザ拡張機能なら、ビルドした出力を読み込んで起動する。status で responding: true と extensions[].id を確かめる
 ```
 
 流す前に、何を（スクリプトの名前、項目の数と条件の数）、どれくらいの時間（外側の `timeout` の秒数）流すかを利用者に書く。秒数の目安は、項目の数 × 条件の数 × 項目ごとの上限（60 秒）に、起動と後片付けの分（60 秒程度）を足したもの。プロジェクトの直下で、外側からも `timeout` を掛けて、1 本ずつ流す。
@@ -178,14 +179,14 @@ CSS だけの変更、デザイントークンの変更、「見た目は変わ�
 
 ### ajimi の手順から外れたとき
 
-ajimi の `runner.mjs` の `run` を通さずに確かめることがある。ブラウザ拡張機能は `browser.mjs start` で読み込んで起動できないので、ajimi の「ブラウザ拡張機能のとき」に従い、確認スクリプトの中で `launchPersistentContext` からブラウザを起動する。ほかに、`runner.mjs` を使わずに Playwright を直接呼んだ、手で操作した、なども同じ。
+ajimi の `runner.mjs` の `run` を通さずに確かめることがある。WebKit や Firefox で確かめるために、確認スクリプトの中で `webkit.launch()` などからブラウザを起動した、`runner.mjs` を使わずに Playwright を直接呼んだ、手で操作した、などがそう。ブラウザ拡張機能は、`browser.mjs start --extension` で読み込んで起動し、`runner.mjs` で流せる。手順から外れる理由にしない。
 
 このとき、ajimi の決まり（範囲の選択、書き込みの見張り、証跡の形）は `run` が保証しない。確認の中身があっても、レポートを読む人には、ajimi の決まりで確かめたのかどうかが分からない。外れたことと理由を、確認スクリプトのコメントだけに残さず、次のとおりレポートに書く。
 
-1. **段階 6 の行に、外れたことと理由を書く。** `report.md` の「段階ごとの結果」の段階 6 の結果の欄に「（ajimi の手順から外れた）」を足し、補足に、何から外れたか（`runner.mjs` を使わず、`$WORK/browser-check.mjs` の中でブラウザを起動した、など）と理由（`browser.mjs` が拡張機能を読み込んで起動できない、など）を書く。`report.json` の段階 6 には `deviation` を書く（`references/report-format.md` の「report.json」）。
+1. **段階 6 の行に、外れたことと理由を書く。** `report.md` の「段階ごとの結果」の段階 6 の結果の欄に「（ajimi の手順から外れた）」を足し、補足に、何から外れたか（`runner.mjs` を使わず、`$WORK/browser-check.mjs` の中でブラウザを起動した、など）と理由（`browser.mjs` が WebKit を起動できない、など）を書く。`report.json` の段階 6 には `deviation` を書く（`references/report-format.md` の「report.json」）。
 2. **`result.json` をスキーマと項目の一覧で確かめる。** 4 と同じく `validate.mjs result --items` を流す。`ok: false` なら、「未証明・未確認」に、`result.json` が ajimi のスキーマに合わないことと、出力の `errors` の中身（足りない項目など）を載せる。項目ごとの合否は、確認スクリプトの出力とスクリーンショットで確かめられた範囲で、要件の証拠に使ってよい。そのときも、ajimi の形の証跡ではないことを「要件ごとの確認」の手段に書く。
 3. **見張りを通さない書き込みを書く。** `run` は範囲が R だけの回で送信を伴う通信を止めるが（`guard: enforced`）、自分で起動したブラウザでは止まらない。C / U / D の項目がある、または画面を開いただけで送信が出るなら、見張りを通さずに流したことと、書き込みが及ぶ先（使い捨てのプロファイルの `chrome.storage.local` だけ、開発サーバーのテスト用のデータ、共有の環境、など）を段階 6 の補足に書く。共有の環境に書き込みうるなら、流す前に利用者に確かめる（3 の「dokumi での決まり」の範囲と同じ）。
-4. **外れた理由が ajimi の不足なら、note を残す。** `runner.mjs` や `browser.mjs` にない機能（拡張機能を読み込んで起動する形がない、など）が理由なら、直す先が ajimi だと分かる note にする。`report.json` の指摘に `fixTarget: "ajimi"` を付け、`file` に足りない機能を持つはずの ajimi のスクリプト（`$AJIMI/scripts/browser.mjs` など）を、`fix` に ajimi の何を足せば外れずに済むかを書く。検証対象のコードの指摘ではないので、blocker や warning にしない。判定にも使わない。
+4. **外れた理由が ajimi の不足なら、note を残す。** `runner.mjs` や `browser.mjs` にない機能（WebKit で起動する形がない、など）が理由なら、直す先が ajimi だと分かる note にする。`report.json` の指摘に `fixTarget: "ajimi"` を付け、`file` に足りない機能を持つはずの ajimi のスクリプト（`$AJIMI/scripts/browser.mjs` など）を、`fix` に ajimi の何を足せば外れずに済むかを書く。検証対象のコードの指摘ではないので、blocker や warning にしない。判定にも使わない。
 
 外れたことだけで判定を変えない。確かめられなかった要件があれば、7 のとおりに扱う。
 

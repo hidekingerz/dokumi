@@ -34,7 +34,7 @@ mkdir -p "$WORK/tools" && (cd "$WORK/tools" && npm pack axe-core@4 --silent && t
 },
 ```
 
-`runner.mjs` を使わない確認スクリプト（ブラウザ拡張機能など）では、`scripts/axe-scan.mjs` の `scan` を直接呼ぶ。
+`runner.mjs` を使わない確認スクリプト（WebKit や Firefox で確かめるときなど）では、`scripts/axe-scan.mjs` の `scan` を直接呼ぶ。
 
 ```js
 const { scan } = await import(`${process.env.AJIMI}/scripts/axe-scan.mjs`); // AXE_PATH か WORK を渡しておく

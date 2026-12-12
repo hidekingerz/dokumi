@@ -2,7 +2,9 @@
 // ajimi のブラウザを、使い捨てのプロファイルで起動し、開いたままにする。確認スクリプト（runner.mjs）は、起動中のブラウザにつないで操作する。
 // ログインは、このブラウザで利用者がする。ajimi はログイン画面に何も入力しない。
 // 使い方:
-//   node browser.mjs start  --work <作業場所> [--headed] [--url <開く URL>]
+//   node browser.mjs start  --work <作業場所> [--headed] [--url <開く URL>] [--extension <拡張機能のフォルダー> ...]
+//                                                 --extension は manifest.json のあるフォルダー（ビルドした dist/ など）。複数渡せる。
+//                                                 Playwright 同梱の Chromium に --load-extension で読み込み、ID を browser.json の extensions に書く
 //   node browser.mjs start  --work <作業場所> --attach [--url <開く URL>]
 //                                                 正規の Chrome を、リモートデバッグなしで使い捨てのプロファイルで開く。利用者がログインし、
 //                                                 chrome://inspect/#remote-debugging でリモートデバッグを許可した後に connect を呼ぶ
@@ -19,11 +21,14 @@
 // 「安全でない可能性があります」で拒む（Playwright 同梱の Chromium でも、正規の Chrome でも、--no-sandbox を外しても同じ）。
 // リモートデバッグなしで起動してログインし、その後で利用者が許可すれば、ログインを保ったままつなげる（Chrome 144 以降）。
 // この形では、プログラムが接続するたびに Chrome が利用者に許可を求める。/json/version と /json/list は応答しない。
+// --extension が要る理由: 拡張機能は、起動のときに --load-extension で読み込むしかない。正規の Google Chrome（137 以降）と Edge は
+// この引数を受け付けないので、Playwright 同梱の Chromium で起動する。--attach（正規の Chrome）とは組み合わせない。
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -43,6 +48,58 @@ export function loadPlaywright(work) {
     } catch { /* 次の場所を探す */ }
   }
   return null;
+}
+
+// 拡張機能の ID。Chromium の決まりで、manifest.json に key があればその公開鍵から、なければ読み込んだフォルダーの絶対パスから作る。
+// SHA-256 の先頭 16 バイトを 16 進にし、0-f を a-p に置き換えたもの
+export function extensionId(dir, manifest) {
+  const source = manifest?.key ? Buffer.from(manifest.key, 'base64') : Buffer.from(dir);
+  return [...createHash('sha256').update(source).digest('hex').slice(0, 32)].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join('');
+}
+
+// --extension に渡されたフォルダーを確かめ、読み込む形（絶対パス、manifest の名前と版、ID の見込み）にする
+export function readExtension(path) {
+  if (!existsSync(path) || !statSync(path).isDirectory()) return { error: `拡張機能のフォルダーがない: ${path}` };
+  const dir = realpathSync(path);
+  const manifestPath = join(dir, 'manifest.json');
+  if (!existsSync(manifestPath)) return { error: `manifest.json がない: ${dir}（ビルドした出力のフォルダーを渡す）` };
+  let manifest;
+  try { manifest = JSON.parse(readFileSync(manifestPath, 'utf8')); } catch { return { error: `manifest.json が JSON でない: ${manifestPath}` }; }
+  if (dir.includes(',')) return { error: `フォルダーのパスに , がある（--load-extension で区切りと読まれる）: ${dir}` };
+  return { dir, name: basename(dir), manifestName: manifest.name ?? null, version: manifest.version ?? null, id: extensionId(dir, manifest) };
+}
+
+// 起動したブラウザで、拡張機能の manifest.json を開いて、ID が合っているかを確かめる。合わなければ、動いている拡張機能の中から名前と版で探す
+async function verifyExtensions(pw, cdpUrl, extensions) {
+  const browser = await pw.chromium.connectOverCDP(cdpUrl, { timeout: 15_000 });
+  try {
+    const context = browser.contexts()[0];
+    const page = await context.newPage();
+    const readManifest = async (id) => {
+      try {
+        await page.goto(`chrome-extension://${id}/manifest.json`, { timeout: 5000 });
+        return JSON.parse(await page.locator('body').innerText({ timeout: 5000 }));
+      } catch { return null; }
+    };
+    const same = (m, e) => m && m.name === e.manifestName && m.version === e.version;
+    let others = null;
+    for (const e of extensions) {
+      e.verified = same(await readManifest(e.id), e);
+      if (e.verified) continue;
+      if (!others) {
+        const cdp = await browser.newBrowserCDPSession();
+        const { targetInfos } = await cdp.send('Target.getTargets');
+        others = [...new Set(targetInfos.map((t) => /^chrome-extension:\/\/([a-p]{32})\//.exec(t.url)?.[1]).filter(Boolean))];
+      }
+      for (const id of others) {
+        if (same(await readManifest(id), e)) { e.id = id; e.verified = true; break; }
+      }
+    }
+    await page.close().catch(() => {});
+  } finally {
+    await browser.close(); // つないだだけなので、ブラウザは閉じない（接続を切る）
+  }
+  return extensions;
 }
 
 export const readSession = (work) => {
@@ -73,15 +130,24 @@ export async function responding(cdpUrl, ms = 3000) {
   } catch { return { ok: false }; }
 }
 
-async function start(work, { headed, url }) {
+async function start(work, { headed, url, extensions: extensionPaths = [] }) {
   const existing = readSession(work);
   if (existing && alive(existing.pid)) out({ ok: false, error: '前に起動したブラウザが動いている。stop で止めてから起動する', pid: existing.pid }, 2);
+  const extensions = [];
+  for (const path of extensionPaths) {
+    const e = readExtension(resolve(path));
+    if (e.error) out({ ok: false, error: e.error }, 2);
+    extensions.push(e);
+  }
+  const names = extensions.map((e) => e.name);
+  if (new Set(names).size !== names.length) out({ ok: false, error: `拡張機能のフォルダーの名前が重なっている（${names.join('、')}）。{extension:<名前>} で選べないので、名前の違うフォルダーに写して渡す` }, 2);
   if (headed && process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
     out({ ok: false, error: '画面のある環境でない（DISPLAY も WAYLAND_DISPLAY もない）。利用者がログインするブラウザを開けない' }, 3);
   }
   const pw = loadPlaywright(work);
   if (!pw) out({ ok: false, error: 'Playwright がプロジェクトにも環境にも作業場所の tools/ にもない' }, 2);
-  const executable = process.env.AJIMI_CHROMIUM ?? pw.chromium.executablePath();
+  // 拡張機能を読み込むときは、Playwright 同梱の Chromium に限る（AJIMI_CHROMIUM で正規の Chrome を指すと、--load-extension が効かない版がある）
+  const executable = (extensions.length ? null : process.env.AJIMI_CHROMIUM) ?? pw.chromium.executablePath();
   if (!existsSync(executable)) out({ ok: false, error: `Chromium がない: ${executable}（npx playwright install chromium で取得する）` }, 2);
 
   const profileDir = mkdtempSync(join(tmpdir(), 'ajimi-profile-'));
@@ -95,6 +161,8 @@ async function start(work, { headed, url }) {
     '--password-store=basic', // パスワードの保存を OS の鍵束に持ち出さない
     '--no-sandbox', // Playwright の既定と同じ
     ...(headed ? [] : ['--headless', '--hide-scrollbars', '--mute-audio']),
+    // 渡した拡張機能だけを読み込む。ヘッドレス（新しい形）でも動く
+    ...(extensions.length ? [`--disable-extensions-except=${extensions.map((e) => e.dir).join(',')}`, `--load-extension=${extensions.map((e) => e.dir).join(',')}`] : []),
     url ?? 'about:blank',
   ];
   const log = openSync(join(work, 'browser.log'), 'a');
@@ -115,9 +183,13 @@ async function start(work, { headed, url }) {
   const port = Number(readFileSync(portFile, 'utf8').split('\n')[0]);
   const cdpUrl = `http://127.0.0.1:${port}`;
   const r = await responding(cdpUrl, 10_000);
-  const session = { pid, cdpUrl, profileDir, headless: !headed, browser: r.browser ?? null, startedAt: new Date().toISOString() };
+  if (r.ok && extensions.length) {
+    try { await verifyExtensions(pw, cdpUrl, extensions); } catch { for (const e of extensions) e.verified = false; }
+  }
+  const session = { pid, cdpUrl, profileDir, headless: !headed, browser: r.browser ?? null, ...(extensions.length ? { extensions } : {}), startedAt: new Date().toISOString() };
   writeFileSync(join(work, 'browser.json'), JSON.stringify(session, null, 2));
-  out({ ok: r.ok, ...session }, r.ok ? 0 : 1);
+  const loaded = extensions.every((e) => e.verified);
+  out({ ok: r.ok && loaded, ...session, ...(loaded ? {} : { error: '拡張機能を読み込めたことを確かめられなかった（manifest.json が開けない）。browser.log の末尾を読む' }) }, r.ok && loaded ? 0 : 1);
 }
 
 // 正規の Chrome の場所。AJIMI_CHROME で指定できる
@@ -185,7 +257,8 @@ async function status(work) {
     out({ ok: false, pid: s.pid, alive: a, responding: false, mode: 'attach', error: 'まだ connect していない（利用者のログインとリモートデバッグの許可を待っている）' }, 1);
   }
   const r = a ? await responding(s.cdpUrl) : { ok: false };
-  out({ ok: a && r.ok, pid: s.pid, alive: a, responding: r.ok, browser: r.browser ?? null, headless: s.headless, mode: s.mode ?? 'launch' }, a && r.ok ? 0 : 1);
+  out({ ok: a && r.ok, pid: s.pid, alive: a, responding: r.ok, browser: r.browser ?? null, headless: s.headless, mode: s.mode ?? 'launch',
+    ...(s.extensions ? { extensions: s.extensions.map(({ name, id, manifestName, version, verified }) => ({ name, id, manifestName, version, verified })) } : {}) }, a && r.ok ? 0 : 1);
 }
 
 async function pages(work) {
@@ -231,15 +304,19 @@ async function stop(work) {
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const argv = process.argv.slice(2);
   const opt = (name) => { const i = argv.indexOf(name); return i === -1 ? undefined : argv[i + 1]; };
+  const opts = (name) => argv.flatMap((a, i) => (a === name ? [argv[i + 1]] : []));
   const cmd = argv[0];
   const work = opt('--work') ?? process.env.WORK;
   if (!work || !existsSync(work)) out({ ok: false, error: '--work に、ある作業場所を渡す' }, 2);
   const w = resolve(work);
+  const extensions = opts('--extension');
+  if (extensions.some((e) => !e || e.startsWith('--'))) out({ ok: false, error: '--extension の後に、拡張機能のフォルダーを渡す' }, 2);
+  if (cmd === 'start' && argv.includes('--attach') && extensions.length) out({ ok: false, error: '--attach（正規の Chrome）では拡張機能を読み込めない。--extension は --attach なしで使う' }, 2);
   if (cmd === 'start' && argv.includes('--attach')) await attach(w, { url: opt('--url') });
-  else if (cmd === 'start') await start(w, { headed: argv.includes('--headed'), url: opt('--url') });
+  else if (cmd === 'start') await start(w, { headed: argv.includes('--headed'), url: opt('--url'), extensions });
   else if (cmd === 'connect') await connect(w);
   else if (cmd === 'status') await status(w);
   else if (cmd === 'pages') await pages(w);
   else if (cmd === 'stop') await stop(w);
-  else out({ ok: false, error: '使い方: node browser.mjs start|connect|status|pages|stop --work <作業場所> [--headed | --attach] [--url <URL>]' }, 2);
+  else out({ ok: false, error: '使い方: node browser.mjs start|connect|status|pages|stop --work <作業場所> [--headed | --attach] [--url <URL>] [--extension <フォルダー> ...]' }, 2);
 }

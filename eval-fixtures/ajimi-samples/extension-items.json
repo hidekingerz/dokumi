@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "sources": [{ "id": "S1", "path": "SPEC.md", "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000" }],
+  "target": { "baseUrl": "chrome-extension://{extension}/newtab.html", "start": "npm run build", "auth": false },
+  "guard": { "allow": [] },
+  "items": [
+    { "id": "T-001", "origin": "spec", "title": "拡張機能のページにリンクが五十音順で並ぶ", "source": { "sourceId": "S1", "section": "1. リンク" },
+      "preconditions": [],
+      "steps": [
+        { "n": 1, "action": "拡張機能のページ（newtab.html）を開く", "expected": "見出し「リンク」が表示される", "crud": "R", "external": false },
+        { "n": 2, "action": "リンクの並びを読む", "expected": "カレンダー、ドキュメント、メールの順に並ぶ", "crud": "R", "external": false }
+      ], "crud": "R", "external": false },
+    { "id": "T-002", "origin": "spec", "title": "新しいタブを開くと拡張機能のページに置き換わる", "source": { "sourceId": "S1", "section": "2. 新しいタブ" },
+      "preconditions": [],
+      "steps": [
+        { "n": 1, "action": "新しいタブ（chrome://newtab/）を開く", "expected": "拡張機能のページ（chrome-extension://<ID>/newtab.html）に置き換わり、題名が「新しいタブ」", "crud": "R", "external": false }
+      ], "crud": "R", "external": false }
+  ],
+  "uncoveredSources": []
+}
